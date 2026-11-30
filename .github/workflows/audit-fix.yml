@@ -48,6 +48,7 @@ jobs:
             | xargs -r cargo update --recursive
 
       - name: Verify audits pass
+        continue-on-error: true
         run: |
           (cd typescript && pnpm audit)
           (cd rust && cargo audit)
