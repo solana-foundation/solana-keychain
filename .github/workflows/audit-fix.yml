@@ -50,8 +50,10 @@ jobs:
       - name: Verify audits pass
         continue-on-error: true
         run: |
-          (cd typescript && pnpm audit)
-          (cd rust && cargo audit)
+          status=0
+          (cd typescript && pnpm audit) || status=1
+          (cd rust && cargo audit) || status=1
+          exit $status
 
       - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
@@ -61,6 +63,6 @@ jobs:
           commit-message: 'fix(deps): resolve pnpm and cargo audit advisories'
           title: 'fix(deps): resolve pnpm and cargo audit advisories'
           body: |
-            Automated by the `Audit Fix` workflow: `pnpm audit --fix=override` in `typescript/` and `cargo update -p --recursive` for vulnerable crates in `rust/`, then the audits re-run clean.
+            Automated by the `Audit Fix` workflow: `pnpm audit --fix=override` in `typescript/` and `cargo update -p --recursive` for vulnerable crates in `rust/`, then the audits re-run; anything still flagged has no compatible fix yet and is listed in the `Verify audits pass` step.
 
             Approve the pending workflow runs to start CI, and review forced overrides for major-version jumps before merging.
