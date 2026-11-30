@@ -11,4 +11,8 @@ ignore = [
     # the ES256 JWTs of CDP and Openfort (jsonwebtoken 11 still pins p256 0.13), plus k256
     # via solana-sdk. The fix landed in 0.7.6, which needs elliptic-curve 0.14.
     "RUSTSEC-2026-0387",
+    # curve25519-dalek 3.x/4.x are pinned by the Solana crates; the fix is 5.1.0. Only the
+    # AVX-512 backend is affected, which needs a nightly build (4.x) or the simd_backend
+    # feature (3.x); remove once Solana moves to dalek 5.x.
+    "RUSTSEC-2026-0620",
 ]
