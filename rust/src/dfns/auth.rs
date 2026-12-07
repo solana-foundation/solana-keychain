@@ -117,8 +117,8 @@ fn sign_challenge(private_key_pem: &str, data: &[u8]) -> Result<Vec<u8>, SignerE
         return Ok(sig.to_der().as_bytes().to_vec());
     }
     // Try RSA (PKCS#8)
-    if let Ok(rsa_key) = rsa::RsaPrivateKey::from_pkcs8_pem(private_key_pem) {
-        let signing_key = rsa::pkcs1v15::SigningKey::<sha2::Sha256>::new(rsa_key);
+    if let Ok(rsa_key) = rsa::PrivateKey::from_pkcs8_pem(private_key_pem) {
+        let signing_key = rsa::pkcs1v15::SigningKey::<rsa::sha2::Sha256>::new(rsa_key);
         let sig = signing_key.sign(data);
         return Ok(sig.to_vec());
     }

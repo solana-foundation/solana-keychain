@@ -38,7 +38,7 @@ cdp = [
     "dep:hex",
     "_remote",
 ]
-dfns = ["dep:reqwest", "dep:hex", "dep:ed25519-dalek", "dep:p256", "dep:sha2", "dep:rsa", "_remote"]
+dfns = ["dep:reqwest", "dep:hex", "dep:ed25519-dalek", "dep:p256", "dep:rsa", "_remote"]
 openfort = [
     "dep:reqwest",
     "dep:jsonwebtoken",
@@ -151,7 +151,7 @@ aws-config = { version = "1.1.7", optional = true, default-features = false, fea
     "sso",
 ] }
 aws-smithy-http-client = { version = "1.1", optional = true, default-features = false, features = ["rustls-ring"] }
-jsonwebtoken = { version = "10.4", optional = true, features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", optional = true, features = ["rust_crypto"] }
 sha2 = { version = "0.10.9", optional = true, features = ["oid"] }
 uuid = { version = "1.23", optional = true, features = ["v4"] }
 # default-features off drops `default-rustls-provider` and, on google-cloud-auth,
@@ -162,7 +162,7 @@ google-cloud-auth = { version = "1.4.0", optional = true, default-features = fal
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring"] }
 ed25519-dalek = { version = "3", optional = true, features = ["pem"] }
 hkdf = { version = "0.12", optional = true }
-rsa = { version = "0.9", optional = true }
+rsa = { version = "0.10", optional = true, features = ["pkcs1v15"] }
 
 # Core dependencies (used by all signers for transaction serialization)
 bincode = "1.3"
