@@ -6941,7 +6941,7 @@ dependencies = [
 
 [[package]]
 name = "solana-keychain"
-version = "2.1.0-beta.1"
+version = "2.1.0-beta.2"
 dependencies = [
  "agave-feature-set 3.0.11",
  "async-trait",
