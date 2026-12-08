@@ -35,6 +35,9 @@ enum class SignerErrorCode(
     IO_ERROR("SIGNER_IO_ERROR", "IO error"),
     SERIALIZATION_ERROR("SIGNER_SERIALIZATION_ERROR", "Serialization error"),
     SIGNING_FAILED("SIGNER_SIGNING_FAILED", "Signing failed"),
+    CONFIG_ERROR("SIGNER_CONFIG_ERROR", "Configuration error"),
+    HTTP_ERROR("SIGNER_HTTP_ERROR", "HTTP request failed"),
+    REMOTE_API_ERROR("SIGNER_REMOTE_API_ERROR", "Remote API error"),
 }
 
 class SignerError(
@@ -74,11 +77,28 @@ object Base58 {
     }
 }
 
+internal class ParsedTransaction(
+    val signatures: MutableList<ByteArray>,
+    val message: ByteArray,
+    val numRequired: Int,
+    val position: Int,
+)
+
 fun signWireTransaction(
     transaction: ByteArray,
     pubkey: ByteArray,
     sign: (ByteArray) -> ByteArray,
 ): SignedTransaction {
+    val parsed = parseWireTransaction(transaction, pubkey)
+    val signature = sign(parsed.message)
+    verifySignature(pubkey, parsed.message, signature)
+    return attachSignature(parsed, signature)
+}
+
+internal fun parseWireTransaction(
+    transaction: ByteArray,
+    pubkey: ByteArray,
+): ParsedTransaction {
     val reader = WireReader(transaction)
     val signatures = MutableList(reader.compactU16()) { reader.take(SIGNATURE_LENGTH) }
     val messageStart = reader.position
@@ -100,14 +120,20 @@ fun signWireTransaction(
     if (position < 0) {
         throw SignerError(SignerErrorCode.SIGNING_FAILED, "pubkey is not a required signer of the transaction")
     }
-    val message = transaction.copyOfRange(messageStart, transaction.size)
-    val signature = sign(message)
-    while (signatures.size < numRequired) signatures += ByteArray(SIGNATURE_LENGTH)
-    signatures[position] = signature
-    val wire = signatures.fold(encodeCompactU16(signatures.size)) { acc, slot -> acc + slot } + message
-    val isComplete = signatures.take(numRequired).none { slot -> slot.all { it == 0.toByte() } }
-    return SignedTransaction(Base64.getEncoder().encodeToString(wire), signature, isComplete)
+    return ParsedTransaction(signatures, transaction.copyOfRange(messageStart, transaction.size), numRequired, position)
 }
+
+private fun attachSignature(
+    parsed: ParsedTransaction,
+    signature: ByteArray,
+): SignedTransaction =
+    with(parsed) {
+        while (signatures.size < numRequired) signatures += ByteArray(SIGNATURE_LENGTH)
+        signatures[position] = signature
+        val wire = signatures.fold(encodeCompactU16(signatures.size)) { acc, slot -> acc + slot } + message
+        val isComplete = signatures.take(numRequired).none { slot -> slot.all { it == 0.toByte() } }
+        SignedTransaction(Base64.getEncoder().encodeToString(wire), signature, isComplete)
+    }
 
 private class WireReader(
     private val bytes: ByteArray,
