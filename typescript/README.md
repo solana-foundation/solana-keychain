@@ -111,6 +111,7 @@ Use `signerCapabilities(signer)` to inspect a signer at runtime — it returns `
 | [@solana/keychain-utila](./packages/utila) | Utila wallet signer implementation |
 | [@solana/keychain-kit-plugin](./packages/kit-plugin) | Kit client plugins (`keychainSigner`/`keychainPayer`/`keychainIdentity`) |
 | [@solana/keychain-fordefi](./packages/fordefi) | Fordefi MPC signer implementation |
+| [@solana/keychain-pqc](./packages/pqc) | **Experimental, unaudited, testing only:** in-memory post-quantum signers (ML-DSA-44, Falcon-512); not in the umbrella |
 
 ## Installation
 
