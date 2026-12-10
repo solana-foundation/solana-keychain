@@ -35,6 +35,14 @@
 //!
 //! **Note**: Only one SDK version can be enabled at a time.
 
+#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
+use aws_sdk_kms::config::SharedHttpClient;
+#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
+use aws_smithy_http_client::{
+    tls::{rustls_provider::CryptoMode, Provider},
+    Builder as SmithyHttpClientBuilder,
+};
+
 pub mod error;
 pub mod http_client_config;
 #[cfg(feature = "_remote")]
@@ -58,11 +66,9 @@ mod wallet_jwt;
 /// connector here selects ring instead, the provider the rest of the tree
 /// already uses.
 #[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
-pub(crate) fn aws_kms_https_client() -> aws_sdk_kms::config::SharedHttpClient {
-    aws_smithy_http_client::Builder::new()
-        .tls_provider(aws_smithy_http_client::tls::Provider::Rustls(
-            aws_smithy_http_client::tls::rustls_provider::CryptoMode::Ring,
-        ))
+pub(crate) fn aws_kms_https_client() -> SharedHttpClient {
+    SmithyHttpClientBuilder::new()
+        .tls_provider(Provider::Rustls(CryptoMode::Ring))
         .build_https()
 }
 

@@ -1,7 +1,9 @@
 //! AWS KMS post-quantum signer for ML-DSA-44 keys.
 
+use std::fmt;
+
 use async_trait::async_trait;
-use aws_config::Region;
+use aws_config::{BehaviorVersion, Region};
 use aws_sdk_kms::{
     primitives::Blob,
     types::{MessageType, SigningAlgorithmSpec},
@@ -13,6 +15,7 @@ use super::{
     parse_mldsa44_public_key, verify_mldsa44_signature, PqcPublicKey, PqcSignature,
     MLDSA44_PUBLIC_KEY_LEN,
 };
+use crate::aws_kms_https_client;
 use crate::error::SignerError;
 use crate::traits::PqcSigner;
 
@@ -68,8 +71,8 @@ pub struct AwsKmsPqcSigner {
     verifying_key: PublicKey,
 }
 
-impl std::fmt::Debug for AwsKmsPqcSigner {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for AwsKmsPqcSigner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AwsKmsPqcSigner")
             .field("key_id", &self.key_id)
             .finish_non_exhaustive()
@@ -82,8 +85,8 @@ impl AwsKmsPqcSigner {
     /// When `config.public_key` is `None`, calls AWS KMS `GetPublicKey` to
     /// fetch and validate the key's ML-DSA-44 public key.
     pub async fn from_config(config: AwsKmsPqcSignerConfig) -> Result<Self, SignerError> {
-        let mut config_builder = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .http_client(crate::aws_kms_https_client());
+        let mut config_builder =
+            aws_config::defaults(BehaviorVersion::latest()).http_client(aws_kms_https_client());
 
         if let Some(region_str) = &config.region {
             config_builder = config_builder.region(Region::new(region_str.clone()));
@@ -266,10 +269,11 @@ impl PqcSigner for AwsKmsPqcSigner {
 mod tests {
     use super::*;
     use crate::pqc::PqcScheme;
-    use aws_sdk_kms::config::{BehaviorVersion, Credentials};
+    use aws_sdk_kms::config::{BehaviorVersion as KmsBehaviorVersion, Builder, Credentials};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use fips204::ml_dsa_44::{PrivateKey, KG};
     use fips204::traits::{KeyGen, SerDes, Signer};
+    use serde_json::json;
     use vector_core::{signed, verify_signature, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
     use wiremock::matchers::{any, body_json, header};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -293,11 +297,11 @@ mod tests {
 
     fn create_test_client(endpoint_url: &str) -> KmsClient {
         let credentials = Credentials::new("test", "test", None, None, "test");
-        let config = aws_sdk_kms::config::Builder::new()
-            .behavior_version(BehaviorVersion::latest())
+        let config = Builder::new()
+            .behavior_version(KmsBehaviorVersion::latest())
             .region(Region::new("us-east-1"))
             .endpoint_url(endpoint_url)
-            .http_client(crate::aws_kms_https_client())
+            .http_client(aws_kms_https_client())
             .credentials_provider(credentials)
             .build();
         KmsClient::from_conf(config)
@@ -326,7 +330,7 @@ mod tests {
         let (pk, _) = test_keypair(&SEED);
 
         Mock::given(header("x-amz-target", "TrentService.GetPublicKey"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "KeyId": TEST_KEY_ID,
                 "KeySpec": "ML_DSA_44",
                 "KeyUsage": "SIGN_VERIFY",
@@ -369,19 +373,19 @@ mod tests {
         let (pk, _) = test_keypair(&SEED);
 
         for body in [
-            serde_json::json!({
+            json!({
                 "KeyId": TEST_KEY_ID,
                 "KeySpec": "ML_DSA_65",
                 "KeyUsage": "SIGN_VERIFY",
                 "PublicKey": STANDARD.encode(spki_der(&pk))
             }),
-            serde_json::json!({
+            json!({
                 "KeyId": TEST_KEY_ID,
                 "KeySpec": "ML_DSA_44",
                 "KeyUsage": "ENCRYPT_DECRYPT",
                 "PublicKey": STANDARD.encode(spki_der(&pk))
             }),
-            serde_json::json!({
+            json!({
                 "KeyId": TEST_KEY_ID,
                 "KeySpec": "ML_DSA_44",
                 "KeyUsage": "SIGN_VERIFY",
@@ -412,13 +416,13 @@ mod tests {
         let sig = sk.try_sign(&message, &[]).expect("fips204 sign");
 
         Mock::given(header("x-amz-target", "TrentService.Sign"))
-            .and(body_json(serde_json::json!({
+            .and(body_json(json!({
                 "KeyId": TEST_KEY_ID,
                 "Message": STANDARD.encode(message),
                 "MessageType": "RAW",
                 "SigningAlgorithm": "ML_DSA_SHAKE_256"
             })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "KeyId": TEST_KEY_ID,
                 "Signature": STANDARD.encode(sig),
                 "SigningAlgorithm": "ML_DSA_SHAKE_256"
@@ -452,17 +456,17 @@ mod tests {
         let wrong_sig = other_sk.try_sign(message, &[]).expect("fips204 sign");
 
         for body in [
-            serde_json::json!({
+            json!({
                 "KeyId": TEST_KEY_ID,
                 "Signature": STANDARD.encode(wrong_sig),
                 "SigningAlgorithm": "ML_DSA_SHAKE_256"
             }),
-            serde_json::json!({
+            json!({
                 "KeyId": TEST_KEY_ID,
                 "Signature": STANDARD.encode(vec![0u8; 64]),
                 "SigningAlgorithm": "ML_DSA_SHAKE_256"
             }),
-            serde_json::json!({
+            json!({
                 "KeyId": TEST_KEY_ID,
                 "SigningAlgorithm": "ML_DSA_SHAKE_256"
             }),
@@ -511,12 +515,10 @@ mod tests {
         ] {
             let mock_server = MockServer::start().await;
             Mock::given(header("x-amz-target", "TrentService.Sign"))
-                .respond_with(
-                    ResponseTemplate::new(status).set_body_json(serde_json::json!({
-                        "__type": err_type,
-                        "message": "request failed"
-                    })),
-                )
+                .respond_with(ResponseTemplate::new(status).set_body_json(json!({
+                    "__type": err_type,
+                    "message": "request failed"
+                })))
                 .expect(1)
                 .mount(&mock_server)
                 .await;
@@ -536,7 +538,7 @@ mod tests {
         for (returned_pk, expected) in [(pk, true), (other_pk, false)] {
             let mock_server = MockServer::start().await;
             Mock::given(header("x-amz-target", "TrentService.DescribeKey"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                     "KeyMetadata": {
                         "KeyId": TEST_KEY_ID,
                         "KeySpec": "ML_DSA_44",
@@ -548,7 +550,7 @@ mod tests {
                 .mount(&mock_server)
                 .await;
             Mock::given(header("x-amz-target", "TrentService.GetPublicKey"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                     "KeyId": TEST_KEY_ID,
                     "PublicKey": STANDARD.encode(spki_der(&returned_pk))
                 })))
@@ -566,15 +568,14 @@ mod tests {
         }
 
         for metadata in [
-            serde_json::json!({"KeyId": TEST_KEY_ID, "KeySpec": "ML_DSA_65", "KeyUsage": "SIGN_VERIFY", "Enabled": true}),
-            serde_json::json!({"KeyId": TEST_KEY_ID, "KeySpec": "ML_DSA_44", "KeyUsage": "ENCRYPT_DECRYPT", "Enabled": true}),
-            serde_json::json!({"KeyId": TEST_KEY_ID, "KeySpec": "ML_DSA_44", "KeyUsage": "SIGN_VERIFY", "Enabled": false}),
+            json!({"KeyId": TEST_KEY_ID, "KeySpec": "ML_DSA_65", "KeyUsage": "SIGN_VERIFY", "Enabled": true}),
+            json!({"KeyId": TEST_KEY_ID, "KeySpec": "ML_DSA_44", "KeyUsage": "ENCRYPT_DECRYPT", "Enabled": true}),
+            json!({"KeyId": TEST_KEY_ID, "KeySpec": "ML_DSA_44", "KeyUsage": "SIGN_VERIFY", "Enabled": false}),
         ] {
             let mock_server = MockServer::start().await;
             Mock::given(header("x-amz-target", "TrentService.DescribeKey"))
                 .respond_with(
-                    ResponseTemplate::new(200)
-                        .set_body_json(serde_json::json!({"KeyMetadata": metadata})),
+                    ResponseTemplate::new(200).set_body_json(json!({"KeyMetadata": metadata})),
                 )
                 .expect(1)
                 .mount(&mock_server)

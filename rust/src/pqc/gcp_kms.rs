@@ -1,10 +1,13 @@
 //! GCP Cloud KMS post-quantum signer for ML-DSA-44 keys.
 
+use std::fmt;
+
 use async_trait::async_trait;
 use fips204::ml_dsa_44::PublicKey;
 use google_cloud_kms_v1::client::KeyManagementService;
 use google_cloud_kms_v1::model::crypto_key_version::CryptoKeyVersionAlgorithm;
 use google_cloud_kms_v1::model::public_key::PublicKeyFormat;
+use rustls::crypto::ring::default_provider;
 
 use super::{
     parse_mldsa44_public_key, verify_mldsa44_signature, PqcPublicKey, PqcSignature,
@@ -42,8 +45,8 @@ pub struct GcpKmsPqcSigner {
     verifying_key: PublicKey,
 }
 
-impl std::fmt::Debug for GcpKmsPqcSigner {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for GcpKmsPqcSigner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("GcpKmsPqcSigner")
             .field("key_name", &self.key_name)
             .finish_non_exhaustive()
@@ -60,7 +63,7 @@ impl GcpKmsPqcSigner {
         // google-cloud-kms-v1 is built without its aws-lc-rs default provider,
         // so rustls needs a process-default CryptoProvider before the first TLS
         // connection. Ignore Err when a caller already installed one.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = default_provider().install_default();
 
         let client = KeyManagementService::builder()
             .build()
@@ -212,6 +215,7 @@ mod tests {
     use fips204::ml_dsa_44::{PrivateKey, KG};
     use fips204::traits::{KeyGen, SerDes, Signer};
     use scoped_env::ScopedEnv;
+    use serde_json::json;
     use serial_test::serial;
     use vector_core::{signed, verify_signature, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
     use wiremock::matchers::{any, body_json, method, path, query_param};
@@ -234,7 +238,7 @@ mod tests {
             .and(path(
                 "/computeMetadata/v1/instance/service-accounts/default/token",
             ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "access_token": "mock-token",
                 "expires_in": 3600,
                 "token_type": "Bearer"
@@ -256,7 +260,7 @@ mod tests {
     }
 
     async fn create_test_client(endpoint: &str) -> KeyManagementService {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = default_provider().install_default();
         KeyManagementService::builder()
             .with_endpoint(endpoint)
             .build()
@@ -274,7 +278,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(format!("/v1/{TEST_KEY_NAME}/publicKey")))
             .and(query_param("publicKeyFormat", "3"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "name": TEST_KEY_NAME,
                 "algorithm": "PQ_SIGN_ML_DSA_44",
                 "publicKeyFormat": "NIST_PQC",
@@ -323,18 +327,18 @@ mod tests {
         let (pk, _) = test_keypair(&SEED);
 
         for body in [
-            serde_json::json!({
+            json!({
                 "name": TEST_KEY_NAME,
                 "algorithm": "PQ_SIGN_ML_DSA_65",
                 "publicKeyFormat": "NIST_PQC",
                 "publicKey": { "data": STANDARD.encode(pk) }
             }),
-            serde_json::json!({
+            json!({
                 "name": TEST_KEY_NAME,
                 "algorithm": "PQ_SIGN_ML_DSA_44",
                 "publicKeyFormat": "NIST_PQC"
             }),
-            serde_json::json!({
+            json!({
                 "name": TEST_KEY_NAME,
                 "algorithm": "PQ_SIGN_ML_DSA_44",
                 "publicKeyFormat": "NIST_PQC",
@@ -370,11 +374,11 @@ mod tests {
 
         Mock::given(method("POST"))
             .and(path(format!("/v1/{TEST_KEY_NAME}:asymmetricSign")))
-            .and(body_json(serde_json::json!({
+            .and(body_json(json!({
                 "name": TEST_KEY_NAME,
                 "data": STANDARD.encode(message)
             })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "signature": STANDARD.encode(sig),
                 "name": TEST_KEY_NAME,
                 "verifiedDataCrc32c": true
@@ -413,7 +417,7 @@ mod tests {
             let kms_server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path(format!("/v1/{TEST_KEY_NAME}:asymmetricSign")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                     "signature": STANDARD.encode(sig_bytes),
                     "name": TEST_KEY_NAME
                 })))
@@ -461,15 +465,13 @@ mod tests {
             let kms_server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path(format!("/v1/{TEST_KEY_NAME}:asymmetricSign")))
-                .respond_with(
-                    ResponseTemplate::new(status).set_body_json(serde_json::json!({
-                        "error": {
-                            "code": status,
-                            "message": "request failed",
-                            "status": gcp_status
-                        }
-                    })),
-                )
+                .respond_with(ResponseTemplate::new(status).set_body_json(json!({
+                    "error": {
+                        "code": status,
+                        "message": "request failed",
+                        "status": gcp_status
+                    }
+                })))
                 .expect(1)
                 .mount(&kms_server)
                 .await;
@@ -491,7 +493,7 @@ mod tests {
 
         for (response, expected) in [
             (
-                ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                ResponseTemplate::new(200).set_body_json(json!({
                     "name": TEST_KEY_NAME,
                     "algorithm": "PQ_SIGN_ML_DSA_44",
                     "publicKeyFormat": "NIST_PQC",
@@ -500,7 +502,7 @@ mod tests {
                 true,
             ),
             (
-                ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                ResponseTemplate::new(200).set_body_json(json!({
                     "name": TEST_KEY_NAME,
                     "algorithm": "PQ_SIGN_ML_DSA_44",
                     "publicKeyFormat": "NIST_PQC",
@@ -509,7 +511,7 @@ mod tests {
                 false,
             ),
             (
-                ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                ResponseTemplate::new(200).set_body_json(json!({
                     "name": TEST_KEY_NAME,
                     "algorithm": "PQ_SIGN_ML_DSA_65",
                     "publicKeyFormat": "NIST_PQC",
@@ -518,7 +520,7 @@ mod tests {
                 false,
             ),
             (
-                ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                ResponseTemplate::new(403).set_body_json(json!({
                     "error": { "code": 403, "message": "denied", "status": "PERMISSION_DENIED" }
                 })),
                 false,

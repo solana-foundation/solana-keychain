@@ -2,9 +2,13 @@
 
 use crate::sdk_adapter::{Pubkey, Signature, VersionedTransaction};
 use crate::traits::{SignTransactionResult, SignedTransaction, TransactionSigner};
-use crate::{error::SignerError, traits::SolanaSigner, transaction_util::TransactionUtil};
+use crate::{
+    aws_kms_https_client, error::SignerError, traits::SolanaSigner,
+    transaction_util::TransactionUtil,
+};
 use aws_config::Region;
 use aws_sdk_kms::{
+    config::SharedHttpClient,
     primitives::Blob,
     types::{MessageType, SigningAlgorithmSpec},
     Client as KmsClient,
@@ -13,8 +17,8 @@ use std::str::FromStr;
 
 use crate::signature_util::{ed25519_key_from_spki_der, signature_from_bytes, verify_or_reject};
 
-pub(crate) fn rustls_https_client() -> aws_sdk_kms::config::SharedHttpClient {
-    crate::aws_kms_https_client()
+pub(crate) fn rustls_https_client() -> SharedHttpClient {
+    aws_kms_https_client()
 }
 
 const AWS_KMS_SIGNING_ALGORITHM: &str = "ED25519_SHA_512";
