@@ -2,7 +2,39 @@
 
 **Experimental, unaudited, not for production.** This module is not covered by the OtterSec audit, is not part of `all`, and may change or disappear without notice. `vector-core` is a git dependency without a version, which crates.io rejects even when the feature is off, so `solana-keychain` cannot be published while it is in `Cargo.toml`.
 
-`VectorSigner<S: PqcSigner>` signs for a Vector account: a PDA of the Vector program (`vector_core::PROGRAM_ID`) whose authority is an ML-DSA-44 or Falcon-512 key. It is a `ModifyingSigner`, and it needs `sdk-v4`: Vector transactions are V1, the only format that fits an ML-DSA-44 signature.
+`VectorSigner<S: PqcSigner>` signs for a [Vector](https://github.com/blueshift-gg/vector) account: a PDA of the Vector program (`vector_core::PROGRAM_ID`) whose authority is an ML-DSA-44 or Falcon-512 key. It is a `ModifyingSigner`, and it needs `sdk-v4`: Vector transactions are V1, the only format that fits an ML-DSA-44 signature.
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant V as VectorSigner
+    participant N as VectorNonceSource
+    participant K as PqcSigner
+    participant F as Fee payer
+    participant P as Vector program
+    C->>V: V1 transaction [ix1, ix2, ...]
+    V->>N: vector_state(vector account)
+    N-->>V: nonce, slot
+    Note over V: rewrite to [Advance, Passthrough(ix1, ix2, ...)]<br/>valid_until = slot + n
+    V->>K: sign "vector:" || digest
+    K-->>V: PQC signature
+    Note over V: verify signature over the rewritten instructions
+    V-->>C: rewritten transaction, no signatures
+    C->>F: sign the rewritten transaction
+    F->>P: submit
+    Note over P: Advance recomputes digest from the instructions sysvar,<br/>verifies the PQC signature, moves the nonce to the digest
+    Note over P: Passthrough runs ix1, ix2, ... by CPI,<br/>signing as the vector account or its system PDA
+```
+
+What the PQC key signs, as Vector defines it:
+
+```text
+message = SHA256(instructions sysvar, minus Advance's signature)
+digest  = SHA256(message || nonce || vector account || next_key)
+signed  = "vector:" || digest
+```
+
+The message covers every instruction, the `Passthrough` payload and `valid_until`, so the fee payer cannot change them without invalidating the signature. It does not cover the V1 limits or the recent blockhash.
 
 | Method                        | Returns                                                               |
 | ----------------------------- | --------------------------------------------------------------------- |
