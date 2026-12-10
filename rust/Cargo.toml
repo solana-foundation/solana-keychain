@@ -105,7 +105,7 @@ sdk-v4 = ["dep:solana-sdk-v4", "dep:wincode"]
 unsafe-debug = []
 
 # Integration tests (makes actual API calls, requires credentials)
-integration-tests = []
+integration-tests = ["dep:reqwest", "dep:tokio"]
 
 [dependencies]
 # Solana SDK (version selected by feature flags)
