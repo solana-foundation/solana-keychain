@@ -5,24 +5,31 @@ pub const VECTOR_DEVNET_FEE_PAYER: &str = "VECTOR_DEVNET_FEE_PAYER";
 mod tests {
     use std::env;
     use std::str::FromStr;
+    use std::sync::Arc;
 
     use dotenvy::dotenv;
     use solana_sdk_v4::message::v1::{Message as V1Message, TransactionConfig};
     use vector_core::{
         advance_vector_digest, create_advance_instruction, create_close_subinstruction,
-        create_initialize_instructions, create_passthrough_instruction, signed,
+        create_initialize_instructions, create_passthrough_instruction, signed, VectorAccount,
     };
 
     use super::*;
+    use crate::error::SignerError;
     use crate::memory::MemorySigner;
     use crate::pqc::{MemoryPqcSigner, PqcScheme};
     use crate::sdk_adapter::{
         AccountMeta, Instruction, Pubkey, Signature, VersionedMessage, VersionedTransaction,
     };
-    use crate::tests::rpc_util::{confirm_transaction, get_rpc_blockhash, send_raw_transaction};
+    use crate::tests::rpc_util::{
+        confirm_transaction, get_account_info, get_rpc_blockhash, send_raw_transaction,
+    };
     use crate::traits::{ModifyingSigner, PqcSigner, SolanaSigner, TransactionSigner};
     use crate::transaction_util::TransactionUtil;
-    use crate::vector::{vector_scheme, VectorExpiry, VectorSigner, VectorSignerConfig};
+    use crate::vector::{
+        vector_scheme, VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConfig,
+        VectorState,
+    };
 
     const DEFAULT_RPC_URL: &str = "https://api.devnet.solana.com";
     const SYSTEM_PDA_FUNDING: u64 = 1_000_000;
@@ -31,6 +38,26 @@ mod tests {
     const CONFIRM_TIMEOUT_SECS: u64 = 90;
     const ACCOUNT_POLL_ATTEMPTS: u32 = 30;
     const ACCOUNT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
+    struct RpcNonceSource {
+        rpc_url: String,
+    }
+
+    #[async_trait::async_trait]
+    impl VectorNonceSource for RpcNonceSource {
+        async fn vector_state(&self, vector: &Pubkey) -> Result<VectorState, SignerError> {
+            let (data, slot) = get_account_info(&self.rpc_url, &vector.to_string())
+                .await
+                .map_err(|error| SignerError::remote_api(error.to_string()))?;
+            let data = data.ok_or_else(|| SignerError::remote_api("Vector account missing"))?;
+            let header = VectorAccount::header(&data)
+                .map_err(|_| SignerError::remote_api("Vector account header invalid"))?;
+            Ok(VectorState {
+                nonce: header.nonce,
+                slot,
+            })
+        }
+    }
 
     fn system_transfer(from: Pubkey, to: Pubkey, lamports: u64) -> Instruction {
         let mut data = vec![2, 0, 0, 0];
@@ -74,22 +101,23 @@ mod tests {
     /// Poll the account until `done` accepts its nonce (`None` when it is
     /// missing or invalid), riding out RPC nodes that lag behind a landed
     /// transaction.
-    async fn wait_for_account<S: PqcSigner>(
-        signer: &VectorSigner<S>,
+    async fn wait_for_account(
+        source: &RpcNonceSource,
+        vector: &Pubkey,
         done: impl Fn(Option<[u8; 32]>) -> bool,
     ) -> Option<[u8; 32]> {
         for _ in 0..ACCOUNT_POLL_ATTEMPTS {
-            let nonce = signer
-                .fetch_account()
+            let nonce = source
+                .vector_state(vector)
                 .await
                 .ok()
-                .map(|account| account.nonce);
+                .map(|state| state.nonce);
             if done(nonce) {
                 return nonce;
             }
             tokio::time::sleep(ACCOUNT_POLL_INTERVAL).await;
         }
-        panic!("{} did not reach the expected state", signer.pubkey());
+        panic!("{vector} did not reach the expected state");
     }
 
     async fn transfer_then_close<S: PqcSigner>(make: impl Fn() -> S) {
@@ -104,11 +132,13 @@ mod tests {
 
         let pqc = make();
         let identity = pqc.pqc_public_key();
+        let source = Arc::new(RpcNonceSource {
+            rpc_url: rpc_url.clone(),
+        });
         let signer = VectorSigner::from_config(VectorSignerConfig {
             signer: make(),
-            rpc_url: rpc_url.clone(),
+            nonce_source: source.clone(),
             expiry: VectorExpiry::default(),
-            http_client_config: None,
         })
         .unwrap();
         let scheme = vector_scheme(identity.scheme());
@@ -119,7 +149,7 @@ mod tests {
         setup.push(system_transfer(payer, system, SYSTEM_PDA_FUNDING));
         let tx = v1_transaction(&rpc_url, &payer, &setup).await;
         pay_and_land(&rpc_url, &fee_payer, tx).await;
-        let initial_nonce = wait_for_account(&signer, |nonce| nonce.is_some()).await;
+        let initial_nonce = wait_for_account(&source, &vector, |nonce| nonce.is_some()).await;
 
         let mut tx = v1_transaction(
             &rpc_url,
@@ -130,9 +160,11 @@ mod tests {
         signer.modify_and_sign_transaction(&mut tx).await.unwrap();
         pay_and_land(&rpc_url, &fee_payer, tx).await;
 
-        let nonce = wait_for_account(&signer, |nonce| nonce.is_some() && nonce != initial_nonce)
-            .await
-            .unwrap();
+        let nonce = wait_for_account(&source, &vector, |nonce| {
+            nonce.is_some() && nonce != initial_nonce
+        })
+        .await
+        .unwrap();
         let close = create_passthrough_instruction(
             scheme,
             identity.as_bytes(),
@@ -155,8 +187,7 @@ mod tests {
         let tx = v1_transaction(&rpc_url, &payer, &[advance, close]).await;
         pay_and_land(&rpc_url, &fee_payer, tx).await;
 
-        wait_for_account(&signer, |nonce| nonce.is_none()).await;
-        assert!(!signer.is_available().await, "{vector} should be closed");
+        wait_for_account(&source, &vector, |nonce| nonce.is_none()).await;
     }
 
     async fn run(scheme: PqcScheme) {

@@ -148,7 +148,7 @@ pub use transaction_util::PendingTransactionId;
 #[cfg(feature = "utila")]
 pub use utila::{UtilaSigner, UtilaSignerConfig};
 #[cfg(all(feature = "vector", feature = "sdk-v4"))]
-pub use vector::{VectorExpiry, VectorSigner, VectorSignerConfig};
+pub use vector::{VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConfig, VectorState};
 
 // Ensure at least one signer backend is enabled
 #[cfg(not(any(

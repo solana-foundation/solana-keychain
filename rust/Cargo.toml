@@ -90,7 +90,7 @@ _remote = []
 _pqc = []
 
 memory_pqc = ["_pqc", "dep:fips204", "dep:fn-dsa", "dep:rand_core"]
-vector = ["_pqc", "dep:vector-core", "dep:reqwest", "_remote"]
+vector = ["_pqc", "dep:vector-core"]
 
 # SDK version selection (mutually exclusive)
 sdk-v2 = ["dep:solana-sdk"]

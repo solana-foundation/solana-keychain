@@ -1,19 +1,17 @@
 //! Experimental Vector account signer. See `README.md` in this directory.
 
-use base64::{engine::general_purpose::STANDARD, Engine};
-use serde::Deserialize;
+use std::sync::Arc;
+
 use solana_sdk_v4::message::v1::{Message as V1Message, MAX_TRANSACTION_SIZE};
 use vector_core::{
     advance_message, create_multi_advance_instruction, create_multi_passthrough_instruction,
-    find_system_pda, find_vector_pda, signed, signer_digest, vector_seed, verify_advance,
-    AdvanceEntry, AdvanceSigner, PassthroughSigner, Scheme, SignerNonce, VectorAccount, FALCON512,
-    MLDSA44, NEVER_EXPIRES, PROGRAM_ID,
+    find_system_pda, find_vector_pda, signed, signer_digest, verify_advance, AdvanceEntry,
+    AdvanceSigner, PassthroughSigner, Scheme, SignerNonce, FALCON512, MLDSA44, NEVER_EXPIRES,
+    PROGRAM_ID,
 };
 
 use crate::error::SignerError;
-use crate::http_client_config::HttpClientConfig;
 use crate::pqc::{PqcPublicKey, PqcScheme};
-use crate::remote_util::{normalize_base_url, parse_json_response};
 use crate::sdk_adapter::{
     AccountMeta, Instruction, Pubkey, Signature, VersionedMessage, VersionedTransaction,
 };
@@ -28,7 +26,7 @@ pub const DEFAULT_VALID_FOR_SLOTS: u64 = 150;
 /// the account's nonce moves: anyone holding its bytes can land it later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorExpiry {
-    /// Valid through the RPC's current slot plus this many slots.
+    /// Valid through the nonce source's slot plus this many slots.
     ValidForSlots(u64),
     Never,
 }
@@ -39,11 +37,26 @@ impl Default for VectorExpiry {
     }
 }
 
+/// The on-chain state a Vector signature depends on: the account's nonce and
+/// the current slot, which `ValidForSlots` counts from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VectorState {
+    pub nonce: [u8; 32],
+    pub slot: u64,
+}
+
+/// Supplies [`VectorState`] for a Vector account. Keychain makes no network
+/// calls for Vector: back this with an RPC client, Kora, a cache or anything
+/// else. It is trusted for the nonce and slot it returns.
+#[async_trait::async_trait]
+pub trait VectorNonceSource: Send + Sync {
+    async fn vector_state(&self, vector: &Pubkey) -> Result<VectorState, SignerError>;
+}
+
 pub struct VectorSignerConfig<S: PqcSigner> {
     pub signer: S,
-    pub rpc_url: String,
+    pub nonce_source: Arc<dyn VectorNonceSource>,
     pub expiry: VectorExpiry,
-    pub http_client_config: Option<HttpClientConfig>,
 }
 
 /// Signs for a Vector account: a program-owned PDA controlled by a
@@ -59,9 +72,8 @@ pub struct VectorSigner<S: PqcSigner> {
     scheme: &'static Scheme,
     vector_pda: Pubkey,
     system_pda: Pubkey,
-    rpc_url: String,
+    nonce_source: Arc<dyn VectorNonceSource>,
     expiry: VectorExpiry,
-    client: reqwest::Client,
 }
 
 impl<S: PqcSigner> std::fmt::Debug for VectorSigner<S> {
@@ -70,33 +82,6 @@ impl<S: PqcSigner> std::fmt::Debug for VectorSigner<S> {
             .field("vector_pda", &self.vector_pda)
             .finish_non_exhaustive()
     }
-}
-
-pub(crate) struct VectorAccountState {
-    pub(crate) nonce: [u8; 32],
-    pub(crate) slot: u64,
-}
-
-#[derive(Deserialize)]
-struct RpcResponse {
-    result: Option<RpcResult>,
-}
-
-#[derive(Deserialize)]
-struct RpcResult {
-    context: RpcContext,
-    value: Option<RpcAccount>,
-}
-
-#[derive(Deserialize)]
-struct RpcContext {
-    slot: u64,
-}
-
-#[derive(Deserialize)]
-struct RpcAccount {
-    data: (String, String),
-    owner: String,
 }
 
 pub(crate) fn vector_scheme(scheme: PqcScheme) -> &'static Scheme {
@@ -142,33 +127,6 @@ fn decompile(message: &V1Message) -> Vec<Instruction> {
 
 impl<S: PqcSigner> VectorSigner<S> {
     pub fn from_config(config: VectorSignerConfig<S>) -> Result<Self, SignerError> {
-        let client = config
-            .http_client_config
-            .unwrap_or_default()
-            .build_client()?;
-        Self::with_client(config, client)
-    }
-
-    fn with_client(
-        config: VectorSignerConfig<S>,
-        client: reqwest::Client,
-    ) -> Result<Self, SignerError> {
-        let rpc_url = normalize_base_url(&config.rpc_url);
-        let parsed = reqwest::Url::parse(&rpc_url)
-            .map_err(|_| SignerError::ConfigError("rpc_url must be a valid URL".to_string()))?;
-
-        #[cfg(test)]
-        let test_loopback_http = parsed.scheme() == "http"
-            && matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "::1"));
-        #[cfg(not(test))]
-        let test_loopback_http = false;
-
-        if parsed.scheme() != "https" && !test_loopback_http {
-            return Err(SignerError::ConfigError(
-                "rpc_url must use HTTPS".to_string(),
-            ));
-        }
-
         let identity = config.signer.pqc_public_key();
         let scheme = vector_scheme(identity.scheme());
         let (vector_pda, _) = find_vector_pda(scheme, identity.as_bytes());
@@ -180,9 +138,8 @@ impl<S: PqcSigner> VectorSigner<S> {
             scheme,
             vector_pda,
             system_pda,
-            rpc_url,
+            nonce_source: config.nonce_source,
             expiry: config.expiry,
-            client,
         })
     }
 
@@ -190,65 +147,6 @@ impl<S: PqcSigner> VectorSigner<S> {
     /// what only a System-owned account can do, such as a System transfer.
     pub fn system_address(&self) -> Pubkey {
         self.system_pda
-    }
-
-    pub(crate) async fn fetch_account(&self) -> Result<VectorAccountState, SignerError> {
-        let request = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "getAccountInfo",
-            "params": [
-                self.vector_pda.to_string(),
-                { "encoding": "base64", "commitment": "confirmed" }
-            ]
-        });
-        let response = self
-            .client
-            .post(&self.rpc_url)
-            .json(&request)
-            .send()
-            .await
-            .map_err(|error| SignerError::from(error.without_url()))?;
-        let response: RpcResponse = parse_json_response(response, "Vector getAccountInfo").await?;
-        let result = response.result.ok_or_else(|| {
-            SignerError::remote_api("Vector getAccountInfo returned an RPC error")
-        })?;
-        let account = result.value.ok_or_else(|| {
-            rejected("the Vector account does not exist; initialize it before signing")
-        })?;
-
-        if account.owner != PROGRAM_ID.to_string() {
-            return Err(rejected("the account is not owned by the Vector program"));
-        }
-        if account.data.1 != "base64" {
-            return Err(SignerError::SerializationError(
-                "Vector getAccountInfo returned an unexpected encoding".to_string(),
-            ));
-        }
-        let data = STANDARD.decode(&account.data.0).map_err(|_| {
-            SignerError::SerializationError(
-                "Vector getAccountInfo returned invalid base64".to_string(),
-            )
-        })?;
-        if data.len() != self.scheme.account_len {
-            return Err(rejected(
-                "the Vector account is not fully registered for its scheme",
-            ));
-        }
-        let header = VectorAccount::header(&data)
-            .map_err(|_| rejected("the Vector account header is invalid"))?;
-        if header.scheme != self.scheme.id {
-            return Err(rejected("the Vector account scheme does not match the key"));
-        }
-        let (_, bump) = find_vector_pda(self.scheme, self.identity.as_bytes());
-        if header.seed != vector_seed(self.identity.as_bytes()) || header.bump != bump {
-            return Err(rejected("the Vector account does not belong to this key"));
-        }
-
-        Ok(VectorAccountState {
-            nonce: header.nonce,
-            slot: result.context.slot,
-        })
     }
 
     async fn rewrite_and_sign(
@@ -299,9 +197,9 @@ impl<S: PqcSigner> VectorSigner<S> {
             ));
         }
 
-        let account = self.fetch_account().await?;
+        let state = self.nonce_source.vector_state(&self.vector_pda).await?;
         let valid_until = match self.expiry {
-            VectorExpiry::ValidForSlots(slots) => account
+            VectorExpiry::ValidForSlots(slots) => state
                 .slot
                 .checked_add(slots)
                 .ok_or_else(|| SignerError::ConfigError("expiry slot overflows".to_string()))?,
@@ -318,7 +216,7 @@ impl<S: PqcSigner> VectorSigner<S> {
                 std::slice::from_ref(&passthrough),
                 Some(&fee_payer),
             ),
-            &account.nonce,
+            &state.nonce,
             &self.vector_pda,
             &[],
         );
@@ -367,7 +265,7 @@ impl<S: PqcSigner> VectorSigner<S> {
             valid_until,
             &[AdvanceEntry::new(
                 advance_signer,
-                SignerNonce::Vector(account.nonce),
+                SignerNonce::Vector(state.nonce),
                 signature.as_bytes(),
             )],
             &[],
@@ -411,7 +309,7 @@ impl<S: PqcSigner> SolanaSigner for VectorSigner<S> {
     }
 
     async fn is_available(&self) -> bool {
-        self.fetch_account().await.is_ok()
+        true
     }
 }
 
