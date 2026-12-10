@@ -1,11 +1,9 @@
 //! AWS KMS signer integration using EdDSA (Ed25519) signing
 
+use crate::http_client_config::aws_kms_https_client;
 use crate::sdk_adapter::{Pubkey, Signature, VersionedTransaction};
 use crate::traits::{SignTransactionResult, SignedTransaction, TransactionSigner};
-use crate::{
-    aws_kms_https_client, error::SignerError, traits::SolanaSigner,
-    transaction_util::TransactionUtil,
-};
+use crate::{error::SignerError, traits::SolanaSigner, transaction_util::TransactionUtil};
 use aws_config::Region;
 use aws_sdk_kms::{
     config::SharedHttpClient,

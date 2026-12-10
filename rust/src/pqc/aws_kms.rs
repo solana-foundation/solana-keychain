@@ -15,8 +15,8 @@ use super::{
     parse_mldsa44_public_key, verify_mldsa44_signature, PqcPublicKey, PqcSignature,
     MLDSA44_PUBLIC_KEY_LEN,
 };
-use crate::aws_kms_https_client;
 use crate::error::SignerError;
+use crate::http_client_config::aws_kms_https_client;
 use crate::traits::PqcSigner;
 
 const AWS_KMS_MLDSA44_KEY_SPEC: &str = "ML_DSA_44";

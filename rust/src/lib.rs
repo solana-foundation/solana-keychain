@@ -35,14 +35,6 @@
 //!
 //! **Note**: Only one SDK version can be enabled at a time.
 
-#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
-use aws_sdk_kms::config::SharedHttpClient;
-#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
-use aws_smithy_http_client::{
-    tls::{rustls_provider::CryptoMode, Provider},
-    Builder as SmithyHttpClientBuilder,
-};
-
 pub mod error;
 pub mod http_client_config;
 #[cfg(feature = "_remote")]
@@ -58,19 +50,6 @@ pub mod traits;
 pub mod transaction_util;
 #[cfg(any(feature = "cdp", feature = "openfort"))]
 mod wallet_jwt;
-
-/// Shared AWS KMS HTTPS client using rustls + ring.
-///
-/// The AWS SDK's default HTTPS client is wired to the aws-lc-rs rustls
-/// provider, which costs a ~140 s C build on every cold compile. Building the
-/// connector here selects ring instead, the provider the rest of the tree
-/// already uses.
-#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
-pub(crate) fn aws_kms_https_client() -> SharedHttpClient {
-    SmithyHttpClientBuilder::new()
-        .tls_provider(Provider::Rustls(CryptoMode::Ring))
-        .build_https()
-}
 
 #[cfg(feature = "memory")]
 pub mod memory;
