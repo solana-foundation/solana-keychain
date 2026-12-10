@@ -41,6 +41,7 @@ jobs:
           CI_SIGNER_CROSSMINT_ENABLED: ${{ vars.CI_SIGNER_CROSSMINT_ENABLED || 'true' }}
           CI_SIGNER_OPENFORT_ENABLED: ${{ vars.CI_SIGNER_OPENFORT_ENABLED || 'true' }}
           CI_SIGNER_UTILA_ENABLED: ${{ vars.CI_SIGNER_UTILA_ENABLED || 'true' }}
+          CI_SIGNER_MEMORY_PQC_ENABLED: ${{ vars.CI_SIGNER_MEMORY_PQC_ENABLED || 'true' }}
         with:
           script: |
             const parseVar = (name) => {
@@ -68,6 +69,7 @@ jobs:
               crossmint: parseVar('CI_SIGNER_CROSSMINT_ENABLED'),
               openfort: parseVar('CI_SIGNER_OPENFORT_ENABLED'),
               utila: parseVar('CI_SIGNER_UTILA_ENABLED'),
+              memory_pqc: parseVar('CI_SIGNER_MEMORY_PQC_ENABLED'),
             };
 
             const packageBySigner = {
@@ -85,6 +87,7 @@ jobs:
               crossmint: 'crossmint',
               openfort: 'openfort',
               utila: 'utila',
+              memory_pqc: 'pqc',
             };
 
             const unitSignerOrder = [
@@ -122,6 +125,10 @@ jobs:
             const unitPackages = unitSignerOrder
               .filter((signer) => enabled[signer])
               .map((signer) => packageBySigner[signer]);
+            const pqcPackages = ['memory_pqc']
+              .filter((signer) => enabled[signer])
+              .map((signer) => packageBySigner[signer]);
+            unitPackages.push(...pqcPackages);
             const integrationPackages = integrationSignerOrder
               .filter((signer) => enabled[signer])
               .map((signer) => packageBySigner[signer]);
