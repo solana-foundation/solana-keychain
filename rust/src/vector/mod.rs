@@ -431,5 +431,5 @@ impl<S: PqcSigner> ModifyingSigner for VectorSigner<S> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "memory_pqc"))]
 mod tests;

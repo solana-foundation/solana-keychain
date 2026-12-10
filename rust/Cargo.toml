@@ -85,8 +85,12 @@ all = [
 # enable directly.
 _remote = []
 
-memory_pqc = ["dep:fips204", "dep:fn-dsa", "dep:rand_core"]
-vector = ["memory_pqc", "dep:vector-core", "dep:reqwest", "_remote"]
+# Internal marker for the PqcSigner trait and PQC types, enabled by every PQC
+# backend; never enable directly.
+_pqc = []
+
+memory_pqc = ["_pqc", "dep:fips204", "dep:fn-dsa", "dep:rand_core"]
+vector = ["_pqc", "dep:vector-core", "dep:reqwest", "_remote"]
 
 # SDK version selection (mutually exclusive)
 sdk-v2 = ["dep:solana-sdk"]

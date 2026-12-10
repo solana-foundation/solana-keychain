@@ -1,6 +1,6 @@
 pub const VECTOR_DEVNET_FEE_PAYER: &str = "VECTOR_DEVNET_FEE_PAYER";
 
-#[cfg(all(feature = "vector", feature = "memory"))]
+#[cfg(all(feature = "vector", feature = "memory", feature = "memory_pqc"))]
 #[cfg(test)]
 mod tests {
     use std::env;
