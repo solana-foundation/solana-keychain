@@ -366,6 +366,7 @@ whether it can sign arbitrary bytes is fixed per backend:
 | fordefi native auto (`FordefiNativeAutoSigner`) | `SendingSigner` | yes |
 | fordefi native manual (`FordefiNativeManualSigner`) | `ModifyingSigner` | yes |
 | ledger | `TransactionSigner` | yes, but over the off-chain envelope (see below) |
+| vector, experimental (`VectorSigner`, see [its README](src/vector/README.md)) | `ModifyingSigner` | `SigningFailed` |
 
 Crossmint executes every approved transaction server-side and exposes no
 sign-only API, so it is a `SendingSigner` only. It may rewrite the
@@ -373,8 +374,8 @@ transaction to sponsor gas, in which case the returned signature identifies the
 transaction it landed rather than covering the caller's bytes; the caller's
 transaction is never modified.
 
-Fordefi native manual mode is the one backend that rewrites the caller's
-transaction without broadcasting it: `modify_and_sign_transaction` replaces `tx`
+Fordefi native manual mode rewrites the caller's transaction without
+broadcasting it: `modify_and_sign_transaction` replaces `tx`
 with the transaction Fordefi signed, so continue from `tx` and never from the
 value you built. What Fordefi changed is not diffed, so inspect the result before
 you broadcast it.

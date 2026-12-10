@@ -85,7 +85,12 @@ all = [
 # enable directly.
 _remote = []
 
-memory_pqc = ["dep:fips204", "dep:fn-dsa", "dep:rand_core"]
+# Internal marker for the PqcSigner trait and PQC types, enabled by every PQC
+# backend; never enable directly.
+_pqc = []
+
+memory_pqc = ["_pqc", "dep:fips204", "dep:fn-dsa", "dep:rand_core"]
+vector = ["_pqc", "dep:vector-core"]
 
 # SDK version selection (mutually exclusive)
 sdk-v2 = ["dep:solana-sdk"]
@@ -100,7 +105,7 @@ sdk-v4 = ["dep:solana-sdk-v4", "dep:wincode"]
 unsafe-debug = []
 
 # Integration tests (makes actual API calls, requires credentials)
-integration-tests = []
+integration-tests = ["dep:reqwest", "dep:tokio"]
 
 [dependencies]
 # Solana SDK (version selected by feature flags)
@@ -168,6 +173,7 @@ rsa = { version = "0.10", optional = true, features = ["pkcs1v15"] }
 fips204 = { version = "0.5", optional = true, default-features = false, features = ["ml-dsa-44", "default-rng"] }
 fn-dsa = { version = "=0.3.0", optional = true }
 rand_core = { version = "0.6", optional = true, features = ["getrandom"] }
+vector-core = { git = "https://github.com/tiago18c/vector", rev = "6d893b5b7f056b4daf7155637c8574cbb2c7f37e", optional = true }
 
 # Core dependencies (used by all signers for transaction serialization)
 bincode = "1.3"

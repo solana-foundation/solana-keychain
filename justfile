@@ -2,11 +2,12 @@ set shell := ["bash", "-uc"]
 
 sdkv2 := "all,memory_pqc,sdk-v2,unsafe-debug"
 sdkv3 := "all,memory_pqc,sdk-v3,unsafe-debug"
-sdkv4 := "all,memory_pqc,sdk-v4,unsafe-debug"
+sdkv4 := "all,memory_pqc,vector,sdk-v4,unsafe-debug"
 sdkv2_int := "all,memory_pqc,sdk-v2,unsafe-debug,integration-tests"
 sdkv3_int := "all,memory_pqc,sdk-v3,unsafe-debug,integration-tests"
-sdkv4_int := "all,memory_pqc,sdk-v4,unsafe-debug,integration-tests"
+sdkv4_int := "all,memory_pqc,vector,sdk-v4,unsafe-debug,integration-tests"
 integration_tests := "test_fireblocks_integration test_privy_integration test_turnkey_integration test_vault_integration test_aws_kms_integration test_fordefi_integration"
+sdkv4_integration_tests := integration_tests + " test_vector_integration"
 
 # The Ledger backend's recipes live with its code. See the forwarders below.
 mod ledger 'rust/src/ledger/justfile'
@@ -44,7 +45,7 @@ rust-fmt:
 rust-build:
     cargo build --no-default-features --features all,memory_pqc,sdk-v2
     cargo build --no-default-features --features all,memory_pqc,sdk-v3
-    cargo build --no-default-features --features all,memory_pqc,sdk-v4
+    cargo build --no-default-features --features all,memory_pqc,vector,sdk-v4
 
 [working-directory: 'rust']
 rust-test:
@@ -143,7 +144,7 @@ rust-test-integration:
     for test in {{ integration_tests }}; do
         cargo test --no-default-features --features {{ sdkv3_int }} "tests::${test}::"
     done
-    for test in {{ integration_tests }}; do
+    for test in {{ sdkv4_integration_tests }}; do
         cargo test --no-default-features --features {{ sdkv4_int }} "tests::${test}::"
     done
 
