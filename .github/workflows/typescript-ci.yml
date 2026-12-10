@@ -7,7 +7,6 @@ on:
     branches: [main]
     paths:
       - 'typescript/**'
-      - 'test-vectors/pqc/**'
       - '.github/workflows/typescript-ci.yml'
 
 permissions:

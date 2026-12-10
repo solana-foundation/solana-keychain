@@ -2,7 +2,6 @@ import { falcon512padded } from '@noble/post-quantum/falcon.js';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { createSignerError, SignerErrorCode, throwSignerError } from '@solana/keychain-core';
 
-import { isShortNtruBasis } from './falcon512-key-check.js';
 import {
     FALCON512_SECRET_KEY_LEN,
     FALCON512_SEED_LEN,
@@ -20,27 +19,31 @@ type KeyPair = { publicKey: Uint8Array; secretKey: Uint8Array };
 
 type SchemeBackend = Readonly<{
     getPublicKey(secretKey: Uint8Array): Uint8Array;
-    isValidSecretKey(secretKey: Uint8Array): boolean;
     keygen(seed: Uint8Array): KeyPair;
     label: string;
     lengthNote(length: number): string;
     secretKeyLen: number;
     seedLen: number;
     sign(message: Uint8Array, secretKey: Uint8Array): Uint8Array;
+    signProbe(secretKey: Uint8Array): Uint8Array;
     verify(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean;
 }>;
 
 /**
- * Pairwise consistency test for an imported ML-DSA-44 secret key. The encoding carries the
- * public-key hash and the secret vectors separately, so a corrupted key can decode cleanly
- * and still produce signatures that do not verify under the public key derived from it.
- * The probe signature is deterministic, so the same bytes always get the same answer. It
- * does not cover every field: a key corrupted only in `t0` can pass, and is then caught
- * signature by signature when `signPqc` verifies its output.
+ * Pairwise consistency test for an imported secret key: it must sign a probe message, and
+ * the signature must verify under the public key derived from it.
+ *
+ * Falcon-512: the encoding stores `f`, `g` and `F` only, so any well-formed buffer decodes.
+ * The backend validates the reconstructed basis when it signs and throws on a bad one.
+ *
+ * ML-DSA-44: the encoding carries the public-key hash and the secret vectors separately, so
+ * a corrupted key can decode and sign cleanly yet never verify. Its probe signature is
+ * deterministic, so the same bytes always get the same answer. A key corrupted only in `t0`
+ * can still pass, and is then caught signature by signature when `signPqc` verifies its
+ * output.
  */
-function signsForItsPublicKey(secretKey: Uint8Array): boolean {
-    const signature = ml_dsa44.sign(CONSISTENCY_PROBE, secretKey, { extraEntropy: false });
-    return ml_dsa44.verify(signature, CONSISTENCY_PROBE, ml_dsa44.getPublicKey(secretKey));
+function signsForItsPublicKey(backend: SchemeBackend, secretKey: Uint8Array, publicKey: Uint8Array): boolean {
+    return backend.verify(backend.signProbe(secretKey), CONSISTENCY_PROBE, publicKey);
 }
 
 function backendFor(scheme: PqcScheme): SchemeBackend {
@@ -48,19 +51,18 @@ function backendFor(scheme: PqcScheme): SchemeBackend {
         case 'MlDsa44':
             return {
                 getPublicKey: secretKey => ml_dsa44.getPublicKey(secretKey),
-                isValidSecretKey: signsForItsPublicKey,
                 keygen: seed => ml_dsa44.keygen(seed),
                 label: 'ML-DSA-44',
                 lengthNote: () => '',
                 secretKeyLen: MLDSA44_SECRET_KEY_LEN,
                 seedLen: MLDSA44_SEED_LEN,
                 sign: (message, secretKey) => ml_dsa44.sign(message, secretKey),
+                signProbe: secretKey => ml_dsa44.sign(CONSISTENCY_PROBE, secretKey, { extraEntropy: false }),
                 verify: (signature, message, publicKey) => ml_dsa44.verify(signature, message, publicKey),
             };
         case 'Falcon512':
             return {
                 getPublicKey: secretKey => falcon512padded.getPublicKey(secretKey),
-                isValidSecretKey: isShortNtruBasis,
                 keygen: seed => falcon512padded.keygen(seed),
                 label: 'Falcon-512',
                 lengthNote: length =>
@@ -70,6 +72,7 @@ function backendFor(scheme: PqcScheme): SchemeBackend {
                 secretKeyLen: FALCON512_SECRET_KEY_LEN,
                 seedLen: FALCON512_SEED_LEN,
                 sign: (message, secretKey) => falcon512padded.sign(message, secretKey),
+                signProbe: secretKey => falcon512padded.sign(CONSISTENCY_PROBE, secretKey),
                 verify: (signature, message, publicKey) => falcon512padded.verify(signature, message, publicKey),
             };
         default:
@@ -181,8 +184,9 @@ export function createMemoryPqcSignerFromBytes<TScheme extends PqcScheme>(
     }
     const secretKey = new Uint8Array(bytes);
     try {
-        if (backend.isValidSecretKey(secretKey)) {
-            return createSigner(scheme, backend, { publicKey: backend.getPublicKey(secretKey), secretKey });
+        const publicKey = backend.getPublicKey(secretKey);
+        if (signsForItsPublicKey(backend, secretKey, publicKey)) {
+            return createSigner(scheme, backend, { publicKey, secretKey });
         }
     } catch {
         // Falls through to the redacted error: the backend's own message can quote key coefficients.

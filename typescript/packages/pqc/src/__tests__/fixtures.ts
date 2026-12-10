@@ -42,7 +42,7 @@ function schemeVector(raw: HexSchemeVector): SchemeVector {
 }
 
 export function loadVectors(file: 'rust.json' | 'typescript.json'): Vectors {
-    const url = new URL(`../../../../../test-vectors/pqc/${file}`, import.meta.url);
+    const url = new URL(`./vectors/${file}`, import.meta.url);
     const raw = JSON.parse(readFileSync(url, 'utf8')) as HexVectors;
     return {
         digest: hexToBytes(raw.digest),
@@ -59,7 +59,7 @@ export function vectorFor(vectors: Vectors, scheme: PqcScheme): SchemeVector {
 /**
  * Falcon-512 secret keys that decode but are not an NTRU basis. `flipped`, `zeroed` and
  * `longBasis` are ported from the Rust `falcon512::key_check` tests. `zeroedCapitalF` keeps a
- * valid, short `f` and `g`, so only the NTRU equation rejects it.
+ * valid, short `f` and `g` and breaks only the NTRU equation.
  */
 export function malformedFalconKeys(
     validKey: Uint8Array,

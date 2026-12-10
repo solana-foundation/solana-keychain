@@ -1,7 +1,6 @@
 import { SignerErrorCode } from '@solana/keychain-core';
 import { describe, expect, it } from 'vitest';
 
-import { isShortNtruBasis } from '../falcon512-key-check.js';
 import { createMemoryPqcSignerFromBytes, createMemoryPqcSignerFromSeed, type PqcScheme } from '../index.js';
 import { catchSignerError, loadVectors, NOBLE, vectorFor } from './fixtures.js';
 
@@ -46,10 +45,6 @@ describe('rust.json', () => {
         expect(createMemoryPqcSignerFromSeed('MlDsa44', seed).pqcPublicKey().bytes).toEqual(publicKey);
         expect(createMemoryPqcSignerFromBytes('MlDsa44', seed).pqcPublicKey().bytes).toEqual(publicKey);
         expect(NOBLE.MlDsa44.keygen(seed).secretKey).toEqual(secretKey);
-    });
-
-    it('Falcon-512 secret key passes the key check', () => {
-        expect(isShortNtruBasis(rust.falcon512.secretKey)).toBe(true);
     });
 
     it('Falcon-512 32-byte seed is rejected as not portable', () => {
