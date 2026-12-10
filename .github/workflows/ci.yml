@@ -45,7 +45,8 @@ jobs:
           CI_SIGNER_OPENFORT_ENABLED: ${{ vars.CI_SIGNER_OPENFORT_ENABLED || 'true' }}
           CI_SIGNER_UTILA_ENABLED: ${{ vars.CI_SIGNER_UTILA_ENABLED || 'true' }}
           CI_SIGNER_LEDGER_ENABLED: ${{ vars.CI_SIGNER_LEDGER_ENABLED || 'true' }}
-          CI_SIGNER_PQC_ENABLED: ${{ vars.CI_SIGNER_PQC_ENABLED || 'true' }}
+          CI_SIGNER_PQC_MLDSA44_ENABLED: ${{ vars.CI_SIGNER_PQC_MLDSA44_ENABLED || 'true' }}
+          CI_SIGNER_PQC_FALCON512_ENABLED: ${{ vars.CI_SIGNER_PQC_FALCON512_ENABLED || 'true' }}
         with:
           script: |
             const parseVar = (name) => {
@@ -74,7 +75,8 @@ jobs:
               openfort: parseVar('CI_SIGNER_OPENFORT_ENABLED'),
               utila: parseVar('CI_SIGNER_UTILA_ENABLED'),
               ledger: parseVar('CI_SIGNER_LEDGER_ENABLED'),
-              pqc: parseVar('CI_SIGNER_PQC_ENABLED'),
+              pqc_mldsa44: parseVar('CI_SIGNER_PQC_MLDSA44_ENABLED'),
+              pqc_falcon512: parseVar('CI_SIGNER_PQC_FALCON512_ENABLED'),
             };
 
             const rustUnitOrder = [
@@ -99,9 +101,8 @@ jobs:
             if (rustEnabledBackends.length === rustUnitOrder.length) {
               rustUnitBackends.push('all');
             }
-            if (enabled.pqc) {
-              rustUnitBackends.push('pqc_all');
-            }
+            const rustPqcBackends = ['pqc_mldsa44', 'pqc_falcon512'].filter((backend) => enabled[backend]);
+            rustUnitBackends.push(...rustPqcBackends);
 
             const rustIntegrationMap = [
               ['privy', 'test_privy_integration'],
@@ -126,7 +127,7 @@ jobs:
             core.setOutput('rust_integration_tests_json', JSON.stringify(rustIntegrationTests));
             core.setOutput('rust_integration_test_count', String(rustIntegrationTests.length));
             core.setOutput('rust_ci_features', rustEnabledBackends.join(','));
-            core.setOutput('rust_lint_features', [...rustEnabledBackends, ...(enabled.pqc ? ['pqc_all'] : [])].join(','));
+            core.setOutput('rust_lint_features', [...rustEnabledBackends, ...rustPqcBackends].join(','));
 
   rust-test:
     needs: resolve-signers
