@@ -1,21 +1,24 @@
-//! Falcon-512 signer holding its secret key in memory.
+use std::sync::Mutex;
 
 use async_trait::async_trait;
-use falcon_rust::falcon512::{self, PublicKey, SecretKey};
-use rand_core::{OsRng, RngCore};
+use fn_dsa::{
+    sign_key_size, signature_size, vrfy_key_size, CryptoRng, KeyPairGenerator,
+    KeyPairGeneratorStandard, RngCore, RngError, SigningKey, SigningKeyStandard, DOMAIN_NONE,
+    FN_DSA_LOGN_512, HASH_ID_ORIGINAL_FALCON,
+};
+use rand_core::OsRng;
 use zeroize::Zeroizing;
 
 use super::{PqcPublicKey, PqcSignature};
 use crate::error::SignerError;
 use crate::traits::PqcSigner;
 
-const SECRET_KEY_LEN: usize = 1281;
-const PUBLIC_KEY_LEN: usize = 897;
-const SIGNATURE_LEN: usize = 666;
-const PADDED_SIGNATURE_HEADER: u8 = 0x39;
+const SECRET_KEY_LEN: usize = sign_key_size(FN_DSA_LOGN_512);
+const PUBLIC_KEY_LEN: usize = vrfy_key_size(FN_DSA_LOGN_512);
+const SIGNATURE_LEN: usize = signature_size(FN_DSA_LOGN_512);
 
 pub struct Falcon512Signer {
-    secret_key: SecretKey,
+    secret_key: Mutex<Box<SigningKeyStandard>>,
     public_key: [u8; PUBLIC_KEY_LEN],
 }
 
@@ -25,17 +28,56 @@ impl std::fmt::Debug for Falcon512Signer {
     }
 }
 
+struct SeedRng<'a>(&'a [u8]);
+
+impl RngCore for SeedRng<'_> {
+    fn next_u32(&mut self) -> u32 {
+        rand_core::impls::next_u32_via_fill(self)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        rand_core::impls::next_u64_via_fill(self)
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        let (head, rest) = self.0.split_at(dest.len());
+        dest.copy_from_slice(head);
+        self.0 = rest;
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), RngError> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
+impl CryptoRng for SeedRng<'_> {}
+
+fn keygen(seed: &[u8; 32]) -> Zeroizing<[u8; SECRET_KEY_LEN]> {
+    let mut secret_key = Zeroizing::new([0u8; SECRET_KEY_LEN]);
+    let mut public_key = [0u8; PUBLIC_KEY_LEN];
+    KeyPairGeneratorStandard::default().keygen(
+        FN_DSA_LOGN_512,
+        &mut SeedRng(seed),
+        secret_key.as_mut(),
+        &mut public_key,
+    );
+    secret_key
+}
+
 impl Falcon512Signer {
-    /// Generates a key from OS randomness and returns the seed it was derived from.
     pub fn generate() -> (Self, Zeroizing<[u8; 32]>) {
         let mut seed = Zeroizing::new([0u8; 32]);
         OsRng.fill_bytes(seed.as_mut());
         (Self::from_seed(&seed), seed)
     }
 
-    /// Expands `seed` the way `falcon-rust` does; other Falcon implementations derive different keys.
+    /// Expands `seed` the way `fn-dsa` 0.3 does; other Falcon implementations derive different keys.
     pub fn from_seed(seed: &[u8; 32]) -> Self {
-        Self::from_secret_key(SecretKey::generate_from_seed(*seed))
+        Self::from_secret_key(
+            SigningKeyStandard::decode(keygen(seed).as_ref())
+                .expect("fn-dsa keygen output always decodes"),
+        )
     }
 
     /// Accepts a 32-byte seed or a 1,281-byte Falcon-512 secret key.
@@ -56,16 +98,16 @@ impl Falcon512Signer {
         if !is_short_ntru_basis(bytes) {
             return Err(invalid());
         }
-        SecretKey::from_bytes(bytes)
+        SigningKeyStandard::decode(bytes)
             .map(Self::from_secret_key)
-            .map_err(|_| invalid())
+            .ok_or_else(invalid)
     }
 
-    fn from_secret_key(secret_key: SecretKey) -> Self {
+    fn from_secret_key(secret_key: SigningKeyStandard) -> Self {
         let mut public_key = [0u8; PUBLIC_KEY_LEN];
-        public_key.copy_from_slice(&PublicKey::from_secret_key(&secret_key).to_bytes());
+        secret_key.to_verifying_key(&mut public_key);
         Self {
-            secret_key,
+            secret_key: Mutex::new(Box::new(secret_key)),
             public_key,
         }
     }
@@ -186,8 +228,8 @@ fn gram_schmidt_norm_squared(f: &[i64], g: &[i64]) -> f64 {
     coefficients.max(dual)
 }
 
-/// `falcon-rust` accepts any well-formed 1,281-byte encoding, then hangs signing or panics on
-/// an invalid (bit-flipped, zeroed) key, so the NTRU equation is checked first.
+/// `fn-dsa` decodes any well-formed 1,281-byte encoding, then hangs signing on an invalid
+/// (bit-flipped) key, so the NTRU equation is checked first.
 fn is_short_ntru_basis(secret_key: &[u8]) -> bool {
     let body = &secret_key[1..];
     let f = signed_coefficients(body, 0, 6);
@@ -222,19 +264,6 @@ fn is_short_ntru_basis(secret_key: &[u8]) -> bool {
         .all(|(i, (left, right))| left - right == if i == 0 { Q } else { 0 })
 }
 
-fn pad_signature(compressed: &[u8]) -> Result<[u8; SIGNATURE_LEN], SignerError> {
-    if compressed.len() > SIGNATURE_LEN {
-        return Err(SignerError::SigningFailed(format!(
-            "Falcon-512 signature is {} bytes, longer than {SIGNATURE_LEN}",
-            compressed.len()
-        )));
-    }
-    let mut padded = [0u8; SIGNATURE_LEN];
-    padded[..compressed.len()].copy_from_slice(compressed);
-    padded[0] = PADDED_SIGNATURE_HEADER;
-    Ok(padded)
-}
-
 #[async_trait]
 impl PqcSigner for Falcon512Signer {
     fn pqc_public_key(&self) -> PqcPublicKey {
@@ -242,8 +271,18 @@ impl PqcSigner for Falcon512Signer {
     }
 
     async fn sign_pqc(&self, message: &[u8]) -> Result<PqcSignature, SignerError> {
-        let signature = falcon512::sign(message, &self.secret_key);
-        pad_signature(&signature.to_bytes()).map(PqcSignature::Falcon512)
+        let mut signature = [0u8; SIGNATURE_LEN];
+        self.secret_key
+            .lock()
+            .map_err(|_| SignerError::SigningFailed("Falcon-512 signer is poisoned".to_string()))?
+            .sign(
+                &mut OsRng,
+                &DOMAIN_NONE,
+                &HASH_ID_ORIGINAL_FALCON,
+                message,
+                &mut signature,
+            );
+        Ok(PqcSignature::Falcon512(signature))
     }
 }
 
@@ -318,11 +357,11 @@ mod tests {
 
     #[tokio::test]
     async fn full_secret_key_matches_seed() {
-        let secret_key_bytes = SecretKey::generate_from_seed(SEED).to_bytes();
+        let secret_key_bytes = keygen(&SEED);
         assert_eq!(secret_key_bytes.len(), SECRET_KEY_LEN);
         let expected = Falcon512Signer::from_seed(&SEED).pqc_public_key();
 
-        let from_secret_key = Falcon512Signer::from_bytes(&secret_key_bytes).unwrap();
+        let from_secret_key = Falcon512Signer::from_bytes(secret_key_bytes.as_ref()).unwrap();
         assert_eq!(from_secret_key.pqc_public_key(), expected);
         assert_eq!(
             Falcon512Signer::from_bytes(&SEED).unwrap().pqc_public_key(),
@@ -346,6 +385,35 @@ mod tests {
     }
 
     #[test]
+    fn seed_expansion_matches_golden_key() {
+        let signer = Falcon512Signer::from_seed(&SEED);
+        let public_key = signer.pqc_public_key();
+        let secret_key = keygen(&SEED);
+        assert_eq!(
+            public_key.as_bytes()[..16],
+            [9, 107, 44, 77, 98, 187, 28, 237, 10, 81, 62, 232, 135, 43, 93, 147]
+        );
+        assert_eq!(
+            public_key.as_bytes()[PUBLIC_KEY_LEN - 16..],
+            [192, 34, 171, 40, 105, 32, 249, 131, 235, 173, 45, 72, 211, 163, 73, 237]
+        );
+        assert_eq!(
+            secret_key[..16],
+            [89, 220, 0, 0, 227, 255, 241, 244, 33, 3, 23, 192, 124, 252, 32, 129]
+        );
+        assert_eq!(
+            secret_key[SECRET_KEY_LEN - 16..],
+            [244, 234, 249, 20, 247, 244, 1, 8, 238, 1, 58, 232, 210, 31, 240, 241]
+        );
+        assert_eq!(
+            Falcon512Signer::from_bytes(secret_key.as_ref())
+                .unwrap()
+                .pqc_public_key(),
+            public_key
+        );
+    }
+
+    #[test]
     fn generate_returns_its_seed() {
         let (signer, seed) = Falcon512Signer::generate();
         assert_eq!(
@@ -365,18 +433,6 @@ mod tests {
     }
 
     #[test]
-    fn pad_signature_pads_and_rejects_oversized() {
-        let padded = pad_signature(&[0x59, 1, 2, 3]).unwrap();
-        assert_eq!(padded[..4], [0x39, 1, 2, 3]);
-        assert!(padded[4..].iter().all(|&b| b == 0));
-
-        assert!(matches!(
-            pad_signature(&[0u8; SIGNATURE_LEN + 1]),
-            Err(SignerError::SigningFailed(_))
-        ));
-    }
-
-    #[test]
     fn debug_prints_no_key_material() {
         let signer = Falcon512Signer::from_seed(&SEED);
         assert_eq!(format!("{signer:?}"), "Falcon512Signer { .. }");
@@ -389,9 +445,9 @@ mod tests {
 
     #[test]
     fn decodable_non_ntru_keys_are_rejected() {
-        let mut flipped = SecretKey::generate_from_seed(SEED).to_bytes();
+        let mut flipped = keygen(&SEED).to_vec();
         flipped[100] ^= 1;
-        assert!(SecretKey::from_bytes(&flipped).is_ok());
+        assert!(SigningKeyStandard::decode(&flipped).is_some());
 
         let mut zeroed = vec![0u8; SECRET_KEY_LEN];
         zeroed[0] = 0x59;
@@ -400,7 +456,7 @@ mod tests {
         long_basis[1] = 2 << 2;
         long_basis[1 + N * 6 / 8] = 0b111111 << 2;
         long_basis[1 + N * 12 / 8] = 127;
-        assert!(SecretKey::from_bytes(&long_basis).is_ok());
+        assert!(SigningKeyStandard::decode(&long_basis).is_some());
 
         for key in [flipped, zeroed, long_basis] {
             assert!(matches!(

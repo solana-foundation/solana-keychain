@@ -163,10 +163,11 @@ pub use utila::{UtilaSigner, UtilaSignerConfig};
     feature = "openfort",
     feature = "utila",
     feature = "fordefi",
-    feature = "ledger"
+    feature = "ledger",
+    feature = "_pqc"
 )))]
 compile_error!(
-    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, or ledger"
+    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, pqc_mldsa44, pqc_falcon512, or pqc_all"
 );
 
 /// Unified signer enum supporting multiple backends
@@ -515,35 +516,35 @@ impl Signer {
     /// The wrapped backend as a [`TransactionSigner`], or `None` when the
     /// provider broadcasts instead of returning signed bytes.
     pub fn as_transaction_signer(&self) -> Option<&dyn TransactionSigner> {
-        match self {
+        match *self {
             #[cfg(feature = "memory")]
-            Signer::Memory(s) => Some(s),
+            Signer::Memory(ref s) => Some(s),
             #[cfg(feature = "vault")]
-            Signer::Vault(s) => Some(s),
+            Signer::Vault(ref s) => Some(s),
             #[cfg(feature = "privy")]
-            Signer::Privy(s) => Some(s),
+            Signer::Privy(ref s) => Some(s),
             #[cfg(feature = "turnkey")]
-            Signer::Turnkey(s) => Some(s),
+            Signer::Turnkey(ref s) => Some(s),
             #[cfg(feature = "aws_kms")]
-            Signer::AwsKms(s) => Some(s),
+            Signer::AwsKms(ref s) => Some(s),
             #[cfg(feature = "fireblocks")]
-            Signer::Fireblocks(s) => Some(s),
+            Signer::Fireblocks(ref s) => Some(s),
             #[cfg(feature = "gcp_kms")]
-            Signer::GcpKms(s) => Some(s),
+            Signer::GcpKms(ref s) => Some(s),
             #[cfg(feature = "cdp")]
-            Signer::Cdp(s) => Some(s),
+            Signer::Cdp(ref s) => Some(s),
             #[cfg(feature = "dfns")]
-            Signer::Dfns(s) => Some(s),
+            Signer::Dfns(ref s) => Some(s),
             #[cfg(feature = "openfort")]
-            Signer::Openfort(s) => Some(s),
+            Signer::Openfort(ref s) => Some(s),
             #[cfg(feature = "para")]
-            Signer::Para(s) => Some(s),
+            Signer::Para(ref s) => Some(s),
             #[cfg(feature = "utila")]
-            Signer::Utila(s) => Some(s),
+            Signer::Utila(ref s) => Some(s),
             #[cfg(feature = "fordefi")]
-            Signer::FordefiBlackBox(s) => Some(s),
+            Signer::FordefiBlackBox(ref s) => Some(s),
             #[cfg(feature = "ledger")]
-            Signer::Ledger(s) => Some(s),
+            Signer::Ledger(ref s) => Some(s),
             #[cfg(feature = "crossmint")]
             Signer::Crossmint(_) => None,
             #[cfg(feature = "fordefi")]
@@ -579,42 +580,42 @@ impl Signer {
 }
 
 macro_rules! dispatch_signer {
-    ($self:ident, $signer:pat => $body:expr) => {
-        match $self {
+    ($self:ident, $signer:ident => $body:expr) => {
+        match *$self {
             #[cfg(feature = "memory")]
-            Signer::Memory($signer) => $body,
+            Signer::Memory(ref $signer) => $body,
             #[cfg(feature = "vault")]
-            Signer::Vault($signer) => $body,
+            Signer::Vault(ref $signer) => $body,
             #[cfg(feature = "privy")]
-            Signer::Privy($signer) => $body,
+            Signer::Privy(ref $signer) => $body,
             #[cfg(feature = "turnkey")]
-            Signer::Turnkey($signer) => $body,
+            Signer::Turnkey(ref $signer) => $body,
             #[cfg(feature = "aws_kms")]
-            Signer::AwsKms($signer) => $body,
+            Signer::AwsKms(ref $signer) => $body,
             #[cfg(feature = "fireblocks")]
-            Signer::Fireblocks($signer) => $body,
+            Signer::Fireblocks(ref $signer) => $body,
             #[cfg(feature = "gcp_kms")]
-            Signer::GcpKms($signer) => $body,
+            Signer::GcpKms(ref $signer) => $body,
             #[cfg(feature = "cdp")]
-            Signer::Cdp($signer) => $body,
+            Signer::Cdp(ref $signer) => $body,
             #[cfg(feature = "dfns")]
-            Signer::Dfns($signer) => $body,
+            Signer::Dfns(ref $signer) => $body,
             #[cfg(feature = "openfort")]
-            Signer::Openfort($signer) => $body,
+            Signer::Openfort(ref $signer) => $body,
             #[cfg(feature = "para")]
-            Signer::Para($signer) => $body,
+            Signer::Para(ref $signer) => $body,
             #[cfg(feature = "crossmint")]
-            Signer::Crossmint($signer) => $body,
+            Signer::Crossmint(ref $signer) => $body,
             #[cfg(feature = "utila")]
-            Signer::Utila($signer) => $body,
+            Signer::Utila(ref $signer) => $body,
             #[cfg(feature = "fordefi")]
-            Signer::FordefiBlackBox($signer) => $body,
+            Signer::FordefiBlackBox(ref $signer) => $body,
             #[cfg(feature = "fordefi")]
-            Signer::FordefiNativeAuto($signer) => $body,
+            Signer::FordefiNativeAuto(ref $signer) => $body,
             #[cfg(feature = "fordefi")]
-            Signer::FordefiNativeManual($signer) => $body,
+            Signer::FordefiNativeManual(ref $signer) => $body,
             #[cfg(feature = "ledger")]
-            Signer::Ledger($signer) => $body,
+            Signer::Ledger(ref $signer) => $body,
         }
     };
 }

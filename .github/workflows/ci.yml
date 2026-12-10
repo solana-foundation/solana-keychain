@@ -24,6 +24,7 @@ jobs:
       rust_integration_tests_json: ${{ steps.resolve.outputs.rust_integration_tests_json }}
       rust_integration_test_count: ${{ steps.resolve.outputs.rust_integration_test_count }}
       rust_ci_features: ${{ steps.resolve.outputs.rust_ci_features }}
+      rust_lint_features: ${{ steps.resolve.outputs.rust_lint_features }}
     steps:
       - name: Resolve enabled signers from repository variables
         id: resolve
@@ -44,6 +45,7 @@ jobs:
           CI_SIGNER_OPENFORT_ENABLED: ${{ vars.CI_SIGNER_OPENFORT_ENABLED || 'true' }}
           CI_SIGNER_UTILA_ENABLED: ${{ vars.CI_SIGNER_UTILA_ENABLED || 'true' }}
           CI_SIGNER_LEDGER_ENABLED: ${{ vars.CI_SIGNER_LEDGER_ENABLED || 'true' }}
+          CI_SIGNER_PQC_ENABLED: ${{ vars.CI_SIGNER_PQC_ENABLED || 'true' }}
         with:
           script: |
             const parseVar = (name) => {
@@ -72,6 +74,7 @@ jobs:
               openfort: parseVar('CI_SIGNER_OPENFORT_ENABLED'),
               utila: parseVar('CI_SIGNER_UTILA_ENABLED'),
               ledger: parseVar('CI_SIGNER_LEDGER_ENABLED'),
+              pqc: parseVar('CI_SIGNER_PQC_ENABLED'),
             };
 
             const rustUnitOrder = [
@@ -95,6 +98,9 @@ jobs:
             const rustUnitBackends = [...rustEnabledBackends];
             if (rustEnabledBackends.length === rustUnitOrder.length) {
               rustUnitBackends.push('all');
+            }
+            if (enabled.pqc) {
+              rustUnitBackends.push('pqc_all');
             }
 
             const rustIntegrationMap = [
@@ -120,6 +126,7 @@ jobs:
             core.setOutput('rust_integration_tests_json', JSON.stringify(rustIntegrationTests));
             core.setOutput('rust_integration_test_count', String(rustIntegrationTests.length));
             core.setOutput('rust_ci_features', rustEnabledBackends.join(','));
+            core.setOutput('rust_lint_features', [...rustEnabledBackends, ...(enabled.pqc ? ['pqc_all'] : [])].join(','));
 
   rust-test:
     needs: resolve-signers
@@ -147,14 +154,14 @@ jobs:
       - name: Build and test with SDK ${{ matrix.sdk_version }}
         run: |
           if [ "${{ matrix.sdk_version }}" = "v2" ]; then
-            cargo build --locked --features ${{ matrix.backend }},pqc_all,sdk-v2,unsafe-debug
-            cargo test --locked --features ${{ matrix.backend }},pqc_all,sdk-v2,unsafe-debug
+            cargo build --locked --features ${{ matrix.backend }},sdk-v2,unsafe-debug
+            cargo test --locked --features ${{ matrix.backend }},sdk-v2,unsafe-debug
           elif [ "${{ matrix.sdk_version }}" = "v3" ]; then
-            cargo build --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v3,unsafe-debug
-            cargo test --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v3,unsafe-debug
+            cargo build --locked --no-default-features --features ${{ matrix.backend }},sdk-v3,unsafe-debug
+            cargo test --locked --no-default-features --features ${{ matrix.backend }},sdk-v3,unsafe-debug
           else
-            cargo build --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v4,unsafe-debug
-            cargo test --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v4,unsafe-debug
+            cargo build --locked --no-default-features --features ${{ matrix.backend }},sdk-v4,unsafe-debug
+            cargo test --locked --no-default-features --features ${{ matrix.backend }},sdk-v4,unsafe-debug
           fi
 
   rust-integration-test:
@@ -247,8 +254,8 @@ jobs:
           shared-key: rust-lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy SDK v2
-        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_ci_features }},pqc_all,sdk-v2,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_lint_features }},sdk-v2,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v3
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},pqc_all,sdk-v3,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_lint_features }},sdk-v3,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v4
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},pqc_all,sdk-v4,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_lint_features }},sdk-v4,unsafe-debug,integration-tests -- -D warnings

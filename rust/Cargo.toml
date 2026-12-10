@@ -86,7 +86,7 @@ all = [
 _remote = []
 
 pqc_mldsa44 = ["dep:fips204", "dep:rand_core", "_pqc"]
-pqc_falcon512 = ["dep:falcon-rust", "dep:rand_core", "_pqc"]
+pqc_falcon512 = ["dep:fn-dsa", "dep:rand_core", "_pqc"]
 pqc_all = ["pqc_mldsa44", "pqc_falcon512"]
 _pqc = []
 
@@ -169,7 +169,7 @@ ed25519-dalek = { version = "3", optional = true, features = ["pem"] }
 hkdf = { version = "0.12", optional = true }
 rsa = { version = "0.10", optional = true, features = ["pkcs1v15"] }
 fips204 = { version = "0.5", optional = true, default-features = false, features = ["ml-dsa-44", "default-rng"] }
-falcon-rust = { version = "0.3.1", optional = true }
+fn-dsa = { version = "=0.3.0", optional = true }
 rand_core = { version = "0.6", optional = true, features = ["getrandom"] }
 
 # Core dependencies (used by all signers for transaction serialization)

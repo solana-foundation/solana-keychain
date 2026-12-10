@@ -1,5 +1,3 @@
-//! ML-DSA-44 (FIPS 204) signer holding its secret key in memory.
-
 use async_trait::async_trait;
 use fips204::ml_dsa_44::{PrivateKey, KG, PK_LEN, SK_LEN};
 use fips204::traits::{KeyGen, SerDes, Signer};
@@ -22,7 +20,6 @@ impl std::fmt::Debug for MlDsa44Signer {
 }
 
 impl MlDsa44Signer {
-    /// Generates a key from OS randomness and returns the seed it was derived from.
     pub fn generate() -> (Self, Zeroizing<[u8; 32]>) {
         let mut seed = Zeroizing::new([0u8; 32]);
         OsRng.fill_bytes(seed.as_mut());
