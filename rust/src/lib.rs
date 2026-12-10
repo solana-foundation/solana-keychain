@@ -81,7 +81,7 @@ pub mod ledger;
 pub mod openfort;
 #[cfg(feature = "para")]
 pub mod para;
-#[cfg(feature = "_pqc")]
+#[cfg(feature = "memory_pqc")]
 pub mod pqc;
 #[cfg(feature = "utila")]
 pub mod utila;
@@ -134,13 +134,11 @@ pub use ledger::{
 pub use openfort::{OpenfortSigner, OpenfortSignerConfig};
 #[cfg(feature = "para")]
 pub use para::{ParaSigner, ParaSignerConfig};
-#[cfg(feature = "pqc_falcon512")]
-pub use pqc::Falcon512Signer;
-#[cfg(feature = "pqc_mldsa44")]
-pub use pqc::MlDsa44Signer;
-#[cfg(feature = "_pqc")]
-pub use pqc::{PqcPublicKey, PqcScheme, PqcSignature};
-#[cfg(feature = "_pqc")]
+#[cfg(feature = "memory_pqc")]
+pub use pqc::{
+    Falcon512Signer, MemoryPqcSigner, MlDsa44Signer, PqcPublicKey, PqcScheme, PqcSignature,
+};
+#[cfg(feature = "memory_pqc")]
 pub use traits::PqcSigner;
 #[cfg(any(feature = "crossmint", feature = "fordefi"))]
 pub use transaction_util::PendingTransactionId;
@@ -164,10 +162,10 @@ pub use utila::{UtilaSigner, UtilaSignerConfig};
     feature = "utila",
     feature = "fordefi",
     feature = "ledger",
-    feature = "_pqc"
+    feature = "memory_pqc"
 )))]
 compile_error!(
-    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, pqc_mldsa44, pqc_falcon512, or pqc_all"
+    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, or memory_pqc"
 );
 
 /// Unified signer enum supporting multiple backends

@@ -1,13 +1,11 @@
 //! Experimental post-quantum signers. See `README.md` in this directory.
 
-#[cfg(feature = "pqc_falcon512")]
 mod falcon512;
-#[cfg(feature = "pqc_mldsa44")]
+mod memory;
 mod mldsa44;
 
-#[cfg(feature = "pqc_falcon512")]
 pub use falcon512::Falcon512Signer;
-#[cfg(feature = "pqc_mldsa44")]
+pub use memory::MemoryPqcSigner;
 pub use mldsa44::MlDsa44Signer;
 
 pub const PQC_SEED_LEN: usize = 32;

@@ -85,10 +85,7 @@ all = [
 # enable directly.
 _remote = []
 
-pqc_mldsa44 = ["dep:fips204", "dep:rand_core", "_pqc"]
-pqc_falcon512 = ["dep:fn-dsa", "dep:rand_core", "_pqc"]
-pqc_all = ["pqc_mldsa44", "pqc_falcon512"]
-_pqc = []
+memory_pqc = ["dep:fips204", "dep:fn-dsa", "dep:rand_core"]
 
 # SDK version selection (mutually exclusive)
 sdk-v2 = ["dep:solana-sdk"]

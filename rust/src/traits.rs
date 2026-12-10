@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 
 use crate::error::SignerError;
-#[cfg(feature = "_pqc")]
+#[cfg(feature = "memory_pqc")]
 use crate::pqc::{PqcPublicKey, PqcSignature};
 use crate::sdk_adapter::{Pubkey, Signature, VersionedTransaction};
 
@@ -140,7 +140,7 @@ pub trait SendingSigner: SolanaSigner {
 /// An experimental post-quantum signer, independent of [`SolanaSigner`].
 ///
 /// `message` is signed as given; any domain framing is the caller's job.
-#[cfg(feature = "_pqc")]
+#[cfg(feature = "memory_pqc")]
 #[async_trait]
 pub trait PqcSigner: Send + Sync {
     fn pqc_public_key(&self) -> PqcPublicKey;

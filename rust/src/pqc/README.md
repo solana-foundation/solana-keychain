@@ -4,13 +4,21 @@
 
 `PqcSigner` is independent of `SolanaSigner`: it signs `message` exactly as given. Domain framing, such as Vector's `"vector:" || digest`, is the caller's job.
 
-| Feature         | Signer            | Library             | Signature   | Public key  |
-| --------------- | ----------------- | ------------------- | ----------- | ----------- |
-| `pqc_mldsa44`   | `MlDsa44Signer`   | `fips204` 0.5  | 2,420 bytes | 1,312 bytes |
-| `pqc_falcon512` | `Falcon512Signer` | `fn-dsa` 0.3.0 | 666 bytes   | 897 bytes   |
-| `pqc_all`       | both              |                |             |             |
+Enable the `memory_pqc` feature. `MemoryPqcSigner` takes the scheme at construction:
 
-Each signer is built with `generate()` (returns the 32-byte seed once, for the caller to store), `from_seed`, or `from_bytes` (a 32-byte seed or the full secret key: 2,560 bytes for ML-DSA-44, 1,281 for Falcon-512).
+```rust
+use solana_keychain::{MemoryPqcSigner, PqcScheme, PqcSigner};
+
+let signer = MemoryPqcSigner::from_bytes(PqcScheme::Falcon512, &key_bytes)?;
+let signature = signer.sign_pqc(message).await?;
+```
+
+| `PqcScheme` | Signer            | Library        | Signature   | Public key  | Full secret key |
+| ----------- | ----------------- | -------------- | ----------- | ----------- | --------------- |
+| `MlDsa44`   | `MlDsa44Signer`   | `fips204` 0.5  | 2,420 bytes | 1,312 bytes | 2,560 bytes     |
+| `Falcon512` | `Falcon512Signer` | `fn-dsa` 0.3.0 | 666 bytes   | 897 bytes   | 1,281 bytes     |
+
+Constructors: `generate(scheme)` (returns the 32-byte seed once, for the caller to store), `from_seed(scheme, seed)`, or `from_bytes(scheme, bytes)` (a 32-byte seed or the full secret key). The per-scheme signers are also public with the same constructors minus the scheme.
 
 ## Caveats
 
