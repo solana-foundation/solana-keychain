@@ -9,13 +9,20 @@ use fn_dsa::{
 use rand_core::OsRng;
 use zeroize::Zeroizing;
 
-use super::{PqcPublicKey, PqcSignature};
+mod key_check;
+
+use super::{
+    PqcPublicKey, PqcSignature, FALCON512_PUBLIC_KEY_LEN, FALCON512_SIGNATURE_LEN, PQC_SEED_LEN,
+};
 use crate::error::SignerError;
 use crate::traits::PqcSigner;
+use key_check::is_short_ntru_basis;
 
 const SECRET_KEY_LEN: usize = sign_key_size(FN_DSA_LOGN_512);
 const PUBLIC_KEY_LEN: usize = vrfy_key_size(FN_DSA_LOGN_512);
 const SIGNATURE_LEN: usize = signature_size(FN_DSA_LOGN_512);
+const _: () =
+    assert!(PUBLIC_KEY_LEN == FALCON512_PUBLIC_KEY_LEN && SIGNATURE_LEN == FALCON512_SIGNATURE_LEN);
 
 pub struct Falcon512Signer {
     secret_key: Mutex<Box<SigningKeyStandard>>,
@@ -53,7 +60,7 @@ impl RngCore for SeedRng<'_> {
 
 impl CryptoRng for SeedRng<'_> {}
 
-fn keygen(seed: &[u8; 32]) -> Zeroizing<[u8; SECRET_KEY_LEN]> {
+fn keygen(seed: &[u8; PQC_SEED_LEN]) -> Zeroizing<[u8; SECRET_KEY_LEN]> {
     let mut secret_key = Zeroizing::new([0u8; SECRET_KEY_LEN]);
     let mut public_key = [0u8; PUBLIC_KEY_LEN];
     KeyPairGeneratorStandard::default().keygen(
@@ -66,30 +73,30 @@ fn keygen(seed: &[u8; 32]) -> Zeroizing<[u8; SECRET_KEY_LEN]> {
 }
 
 impl Falcon512Signer {
-    pub fn generate() -> (Self, Zeroizing<[u8; 32]>) {
-        let mut seed = Zeroizing::new([0u8; 32]);
+    pub fn generate() -> (Self, Zeroizing<[u8; PQC_SEED_LEN]>) {
+        let mut seed = Zeroizing::new([0u8; PQC_SEED_LEN]);
         OsRng.fill_bytes(seed.as_mut());
         (Self::from_seed(&seed), seed)
     }
 
     /// Expands `seed` the way `fn-dsa` 0.3 does; other Falcon implementations derive different keys.
-    pub fn from_seed(seed: &[u8; 32]) -> Self {
+    pub fn from_seed(seed: &[u8; PQC_SEED_LEN]) -> Self {
         Self::from_secret_key(
             SigningKeyStandard::decode(keygen(seed).as_ref())
                 .expect("fn-dsa keygen output always decodes"),
         )
     }
 
-    /// Accepts a 32-byte seed or a 1,281-byte Falcon-512 secret key.
+    /// Accepts a seed or a Falcon-512 secret key.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SignerError> {
-        if bytes.len() == 32 {
-            let mut seed = Zeroizing::new([0u8; 32]);
+        if bytes.len() == PQC_SEED_LEN {
+            let mut seed = Zeroizing::new([0u8; PQC_SEED_LEN]);
             seed.copy_from_slice(bytes);
             return Ok(Self::from_seed(&seed));
         }
         if bytes.len() != SECRET_KEY_LEN {
             return Err(SignerError::InvalidPrivateKey(format!(
-                "Falcon-512 key must be 32 or {SECRET_KEY_LEN} bytes, got {}",
+                "Falcon-512 key must be {PQC_SEED_LEN} or {SECRET_KEY_LEN} bytes, got {}",
                 bytes.len()
             )));
         }
@@ -111,157 +118,6 @@ impl Falcon512Signer {
             public_key,
         }
     }
-}
-
-const N: usize = 512;
-const Q: i64 = 12289;
-const PSI: i64 = 49;
-
-fn read_bits(bytes: &[u8], start: usize, width: usize) -> i64 {
-    (start..start + width).fold(0, |value, bit| {
-        (value << 1) | i64::from((bytes[bit / 8] >> (7 - bit % 8)) & 1)
-    })
-}
-
-fn signed_coefficients(bytes: &[u8], start: usize, width: usize) -> Zeroizing<Vec<i64>> {
-    Zeroizing::new(
-        (0..N)
-            .map(|i| {
-                let raw = read_bits(bytes, start + i * width, width);
-                if raw >> (width - 1) == 1 {
-                    raw - (1 << width)
-                } else {
-                    raw
-                }
-            })
-            .collect(),
-    )
-}
-
-fn negacyclic_mul(a: &[i64], b: &[i64]) -> Zeroizing<Vec<i64>> {
-    let mut product = Zeroizing::new(vec![0i64; N]);
-    for (i, &x) in a.iter().enumerate() {
-        for (j, &y) in b.iter().enumerate() {
-            if i + j < N {
-                product[i + j] += x * y;
-            } else {
-                product[i + j - N] -= x * y;
-            }
-        }
-    }
-    product
-}
-
-fn pow_mod(base: i64, mut exponent: i64) -> i64 {
-    let (mut base, mut result) = (base.rem_euclid(Q), 1);
-    while exponent > 0 {
-        if exponent & 1 == 1 {
-            result = result * base % Q;
-        }
-        base = base * base % Q;
-        exponent >>= 1;
-    }
-    result
-}
-
-fn roots_of_unity() -> Vec<i64> {
-    (0..N as i64).map(|k| pow_mod(PSI, 2 * k + 1)).collect()
-}
-
-fn evaluate(poly: &[i64], roots: &[i64]) -> Zeroizing<Vec<i64>> {
-    Zeroizing::new(
-        roots
-            .iter()
-            .map(|&root| {
-                poly.iter()
-                    .rev()
-                    .fold(0, |acc, &c| (acc * root + c).rem_euclid(Q))
-            })
-            .collect(),
-    )
-}
-
-fn interpolate_balanced(values: &[i64], roots: &[i64]) -> Zeroizing<Vec<i64>> {
-    let n_inverse = pow_mod(N as i64, Q - 2);
-    let root_inverses: Vec<i64> = roots.iter().map(|&r| pow_mod(r, Q - 2)).collect();
-    let mut powers = vec![1i64; N];
-    let mut coefficients = Zeroizing::new(vec![0i64; N]);
-    for coefficient in coefficients.iter_mut() {
-        let sum = values
-            .iter()
-            .zip(powers.iter())
-            .fold(0, |acc, (v, p)| (acc + v * p) % Q);
-        *coefficient = sum * n_inverse % Q;
-        if *coefficient > Q / 2 {
-            *coefficient -= Q;
-        }
-        for (power, inverse) in powers.iter_mut().zip(root_inverses.iter()) {
-            *power = *power * inverse % Q;
-        }
-    }
-    coefficients
-}
-
-/// Squared Gram-Schmidt norm of `[[g, -f], [G, -F]]` (Falcon spec, algorithm 5, line 9):
-/// `max(||(g, -f)||^2, sum q^2 / (|f(z)|^2 + |g(z)|^2) / N)` over the complex roots `z`
-/// of `x^N + 1`.
-fn gram_schmidt_norm_squared(f: &[i64], g: &[i64]) -> f64 {
-    let squared_modulus = |poly: &[i64], root: (f64, f64)| {
-        let (re, im) = poly.iter().rev().fold((0.0, 0.0), |(re, im), &c| {
-            (
-                re * root.0 - im * root.1 + c as f64,
-                re * root.1 + im * root.0,
-            )
-        });
-        re * re + im * im
-    };
-    let q = Q as f64;
-    let coefficients = f.iter().chain(g).map(|&c| (c * c) as f64).sum::<f64>();
-    let dual = (0..N)
-        .map(|k| {
-            let angle = std::f64::consts::PI * (2 * k + 1) as f64 / N as f64;
-            let root = (angle.cos(), angle.sin());
-            q * q / (squared_modulus(f, root) + squared_modulus(g, root))
-        })
-        .sum::<f64>()
-        / N as f64;
-    coefficients.max(dual)
-}
-
-/// `fn-dsa` decodes any well-formed 1,281-byte encoding, then hangs signing on an invalid
-/// (bit-flipped) key, so the NTRU equation is checked first.
-fn is_short_ntru_basis(secret_key: &[u8]) -> bool {
-    let body = &secret_key[1..];
-    let f = signed_coefficients(body, 0, 6);
-    let g = signed_coefficients(body, N * 6, 6);
-    if gram_schmidt_norm_squared(&f, &g) > 1.3689 * Q as f64 {
-        return false;
-    }
-    let capital_f = signed_coefficients(body, N * 12, 8);
-
-    let roots = roots_of_unity();
-    let f_values = evaluate(&f, &roots);
-    if f_values.contains(&0) {
-        return false;
-    }
-    let g_values = evaluate(&g, &roots);
-    let capital_f_values = evaluate(&capital_f, &roots);
-    let capital_g_values = Zeroizing::new(
-        f_values
-            .iter()
-            .zip(g_values.iter().zip(capital_f_values.iter()))
-            .map(|(&fv, (&gv, &cfv))| gv * cfv % Q * pow_mod(fv, Q - 2) % Q)
-            .collect::<Vec<i64>>(),
-    );
-    let capital_g = interpolate_balanced(&capital_g_values, &roots);
-
-    let f_times_capital_g = negacyclic_mul(&f, &capital_g);
-    let g_times_capital_f = negacyclic_mul(&g, &capital_f);
-    f_times_capital_g
-        .iter()
-        .zip(g_times_capital_f.iter())
-        .enumerate()
-        .all(|(i, (left, right))| left - right == if i == 0 { Q } else { 0 })
 }
 
 #[async_trait]
@@ -290,18 +146,21 @@ impl PqcSigner for Falcon512Signer {
 mod tests {
     use super::*;
     use crate::pqc::PqcScheme;
-    use vector_core::{signed, verify_signature, VerifyError, FALCON512};
+    use vector_core::{
+        signed, verify_signature, VerifyError, FALCON512, SIGNED_LEN, SIGNED_PREFIX,
+    };
 
-    const DIGEST: [u8; 32] = [7u8; 32];
-    const SEED: [u8; 32] = [42u8; 32];
+    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
+    const DIGEST: [u8; DIGEST_LEN] = [7u8; DIGEST_LEN];
+    const SEED: [u8; PQC_SEED_LEN] = [42u8; PQC_SEED_LEN];
 
-    async fn sign_digest(signer: &Falcon512Signer, digest: &[u8; 32]) -> PqcSignature {
+    async fn sign_digest(signer: &Falcon512Signer, digest: &[u8; DIGEST_LEN]) -> PqcSignature {
         signer.sign_pqc(&signed(digest)).await.unwrap()
     }
 
     fn verify(
         public_key: &PqcPublicKey,
-        digest: &[u8; 32],
+        digest: &[u8; DIGEST_LEN],
         signature: &PqcSignature,
     ) -> Result<(), VerifyError> {
         verify_signature(
@@ -317,13 +176,13 @@ mod tests {
         let signer = Falcon512Signer::from_seed(&SEED);
         let public_key = signer.pqc_public_key();
         assert_eq!(public_key.scheme(), PqcScheme::Falcon512);
-        assert_eq!(public_key.as_bytes().len(), 897);
+        assert_eq!(public_key.as_bytes().len(), FALCON512.identity_len);
 
         for i in 0..100u8 {
-            let digest = [i; 32];
+            let digest = [i; DIGEST_LEN];
             let signature = sign_digest(&signer, &digest).await;
             assert_eq!(signature.scheme(), PqcScheme::Falcon512);
-            assert_eq!(signature.as_bytes().len(), 666);
+            assert_eq!(signature.as_bytes().len(), FALCON512.signature_len);
             assert_eq!(signature.as_bytes()[0], 0x39);
             assert_eq!(verify(&public_key, &digest, &signature), Ok(()), "{i}");
         }
@@ -343,10 +202,10 @@ mod tests {
     async fn signature_rejected_for_other_digest_or_key() {
         let signer = Falcon512Signer::from_seed(&SEED);
         let signature = sign_digest(&signer, &DIGEST).await;
-        let other = Falcon512Signer::from_seed(&[1u8; 32]);
+        let other = Falcon512Signer::from_seed(&[1u8; PQC_SEED_LEN]);
 
         assert_eq!(
-            verify(&signer.pqc_public_key(), &[8u8; 32], &signature),
+            verify(&signer.pqc_public_key(), &[8u8; DIGEST_LEN], &signature),
             Err(VerifyError::SignatureInvalid)
         );
         assert_eq!(
@@ -380,7 +239,7 @@ mod tests {
         );
         assert_ne!(
             Falcon512Signer::from_seed(&SEED).pqc_public_key(),
-            Falcon512Signer::from_seed(&[1u8; 32]).pqc_public_key()
+            Falcon512Signer::from_seed(&[1u8; PQC_SEED_LEN]).pqc_public_key()
         );
     }
 
@@ -436,33 +295,5 @@ mod tests {
     fn debug_prints_no_key_material() {
         let signer = Falcon512Signer::from_seed(&SEED);
         assert_eq!(format!("{signer:?}"), "Falcon512Signer { .. }");
-    }
-
-    #[test]
-    fn psi_is_a_primitive_1024th_root_of_unity() {
-        assert_eq!(pow_mod(PSI, N as i64), Q - 1);
-    }
-
-    #[test]
-    fn decodable_non_ntru_keys_are_rejected() {
-        let mut flipped = keygen(&SEED).to_vec();
-        flipped[100] ^= 1;
-        assert!(SigningKeyStandard::decode(&flipped).is_some());
-
-        let mut zeroed = vec![0u8; SECRET_KEY_LEN];
-        zeroed[0] = 0x59;
-
-        let mut long_basis = zeroed.clone();
-        long_basis[1] = 2 << 2;
-        long_basis[1 + N * 6 / 8] = 0b111111 << 2;
-        long_basis[1 + N * 12 / 8] = 127;
-        assert!(SigningKeyStandard::decode(&long_basis).is_some());
-
-        for key in [flipped, zeroed, long_basis] {
-            assert!(matches!(
-                Falcon512Signer::from_bytes(&key),
-                Err(SignerError::InvalidPrivateKey(_))
-            ));
-        }
     }
 }

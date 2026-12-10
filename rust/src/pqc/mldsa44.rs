@@ -1,12 +1,16 @@
 use async_trait::async_trait;
-use fips204::ml_dsa_44::{PrivateKey, KG, PK_LEN, SK_LEN};
+use fips204::ml_dsa_44::{PrivateKey, KG, PK_LEN, SIG_LEN, SK_LEN};
 use fips204::traits::{KeyGen, SerDes, Signer};
 use rand_core::{OsRng, RngCore};
 use zeroize::Zeroizing;
 
-use super::{PqcPublicKey, PqcSignature};
+use super::{
+    PqcPublicKey, PqcSignature, MLDSA44_PUBLIC_KEY_LEN, MLDSA44_SIGNATURE_LEN, PQC_SEED_LEN,
+};
 use crate::error::SignerError;
 use crate::traits::PqcSigner;
+
+const _: () = assert!(PK_LEN == MLDSA44_PUBLIC_KEY_LEN && SIG_LEN == MLDSA44_SIGNATURE_LEN);
 
 pub struct MlDsa44Signer {
     secret_key: PrivateKey,
@@ -20,27 +24,27 @@ impl std::fmt::Debug for MlDsa44Signer {
 }
 
 impl MlDsa44Signer {
-    pub fn generate() -> (Self, Zeroizing<[u8; 32]>) {
-        let mut seed = Zeroizing::new([0u8; 32]);
+    pub fn generate() -> (Self, Zeroizing<[u8; PQC_SEED_LEN]>) {
+        let mut seed = Zeroizing::new([0u8; PQC_SEED_LEN]);
         OsRng.fill_bytes(seed.as_mut());
         (Self::from_seed(&seed), seed)
     }
 
-    pub fn from_seed(seed: &[u8; 32]) -> Self {
+    pub fn from_seed(seed: &[u8; PQC_SEED_LEN]) -> Self {
         let (_, secret_key) = KG::keygen_from_seed(seed);
         Self::from_secret_key(secret_key)
     }
 
-    /// Accepts a 32-byte seed or a 2,560-byte FIPS 204 secret key.
+    /// Accepts a seed or a FIPS 204 secret key.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SignerError> {
-        if bytes.len() == 32 {
-            let mut seed = Zeroizing::new([0u8; 32]);
+        if bytes.len() == PQC_SEED_LEN {
+            let mut seed = Zeroizing::new([0u8; PQC_SEED_LEN]);
             seed.copy_from_slice(bytes);
             return Ok(Self::from_seed(&seed));
         }
         if bytes.len() != SK_LEN {
             return Err(SignerError::InvalidPrivateKey(format!(
-                "ML-DSA-44 key must be 32 or {SK_LEN} bytes, got {}",
+                "ML-DSA-44 key must be {PQC_SEED_LEN} or {SK_LEN} bytes, got {}",
                 bytes.len()
             )));
         }
@@ -79,18 +83,19 @@ impl PqcSigner for MlDsa44Signer {
 mod tests {
     use super::*;
     use crate::pqc::PqcScheme;
-    use vector_core::{signed, verify_signature, VerifyError, MLDSA44};
+    use vector_core::{signed, verify_signature, VerifyError, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
 
-    const DIGEST: [u8; 32] = [7u8; 32];
-    const SEED: [u8; 32] = [42u8; 32];
+    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
+    const DIGEST: [u8; DIGEST_LEN] = [7u8; DIGEST_LEN];
+    const SEED: [u8; PQC_SEED_LEN] = [42u8; PQC_SEED_LEN];
 
-    async fn sign_digest(signer: &MlDsa44Signer, digest: &[u8; 32]) -> PqcSignature {
+    async fn sign_digest(signer: &MlDsa44Signer, digest: &[u8; DIGEST_LEN]) -> PqcSignature {
         signer.sign_pqc(&signed(digest)).await.unwrap()
     }
 
     fn verify(
         public_key: &PqcPublicKey,
-        digest: &[u8; 32],
+        digest: &[u8; DIGEST_LEN],
         signature: &PqcSignature,
     ) -> Result<(), VerifyError> {
         verify_signature(
@@ -109,8 +114,8 @@ mod tests {
 
         assert_eq!(signature.scheme(), PqcScheme::MlDsa44);
         assert_eq!(public_key.scheme(), PqcScheme::MlDsa44);
-        assert_eq!(signature.as_bytes().len(), 2420);
-        assert_eq!(public_key.as_bytes().len(), 1312);
+        assert_eq!(signature.as_bytes().len(), MLDSA44.signature_len);
+        assert_eq!(public_key.as_bytes().len(), MLDSA44.identity_len);
         assert_eq!(verify(&public_key, &DIGEST, &signature), Ok(()));
     }
 
@@ -128,10 +133,10 @@ mod tests {
     async fn signature_rejected_for_other_digest_or_key() {
         let signer = MlDsa44Signer::from_seed(&SEED);
         let signature = sign_digest(&signer, &DIGEST).await;
-        let other = MlDsa44Signer::from_seed(&[1u8; 32]);
+        let other = MlDsa44Signer::from_seed(&[1u8; PQC_SEED_LEN]);
 
         assert_eq!(
-            verify(&signer.pqc_public_key(), &[8u8; 32], &signature),
+            verify(&signer.pqc_public_key(), &[8u8; DIGEST_LEN], &signature),
             Err(VerifyError::SignatureInvalid)
         );
         assert_eq!(
@@ -165,7 +170,7 @@ mod tests {
         );
         assert_ne!(
             MlDsa44Signer::from_seed(&SEED).pqc_public_key(),
-            MlDsa44Signer::from_seed(&[1u8; 32]).pqc_public_key()
+            MlDsa44Signer::from_seed(&[1u8; PQC_SEED_LEN]).pqc_public_key()
         );
     }
 

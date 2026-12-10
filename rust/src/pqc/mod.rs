@@ -10,6 +10,12 @@ pub use falcon512::Falcon512Signer;
 #[cfg(feature = "pqc_mldsa44")]
 pub use mldsa44::MlDsa44Signer;
 
+pub const PQC_SEED_LEN: usize = 32;
+pub const MLDSA44_PUBLIC_KEY_LEN: usize = 1312;
+pub const MLDSA44_SIGNATURE_LEN: usize = 2420;
+pub const FALCON512_PUBLIC_KEY_LEN: usize = 897;
+pub const FALCON512_SIGNATURE_LEN: usize = 666;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PqcScheme {
     MlDsa44,
@@ -19,8 +25,8 @@ pub enum PqcScheme {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PqcSignature {
-    MlDsa44([u8; 2420]),
-    Falcon512([u8; 666]),
+    MlDsa44([u8; MLDSA44_SIGNATURE_LEN]),
+    Falcon512([u8; FALCON512_SIGNATURE_LEN]),
 }
 
 impl PqcSignature {
@@ -42,8 +48,8 @@ impl PqcSignature {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PqcPublicKey {
-    MlDsa44([u8; 1312]),
-    Falcon512([u8; 897]),
+    MlDsa44([u8; MLDSA44_PUBLIC_KEY_LEN]),
+    Falcon512([u8; FALCON512_PUBLIC_KEY_LEN]),
 }
 
 impl PqcPublicKey {

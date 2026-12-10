@@ -3,6 +3,8 @@
 use async_trait::async_trait;
 
 use crate::error::SignerError;
+#[cfg(feature = "_pqc")]
+use crate::pqc::{PqcPublicKey, PqcSignature};
 use crate::sdk_adapter::{Pubkey, Signature, VersionedTransaction};
 
 pub type SignedTransaction = (String, Signature);
@@ -141,7 +143,7 @@ pub trait SendingSigner: SolanaSigner {
 #[cfg(feature = "_pqc")]
 #[async_trait]
 pub trait PqcSigner: Send + Sync {
-    fn pqc_public_key(&self) -> crate::pqc::PqcPublicKey;
+    fn pqc_public_key(&self) -> PqcPublicKey;
 
-    async fn sign_pqc(&self, message: &[u8]) -> Result<crate::pqc::PqcSignature, SignerError>;
+    async fn sign_pqc(&self, message: &[u8]) -> Result<PqcSignature, SignerError>;
 }
