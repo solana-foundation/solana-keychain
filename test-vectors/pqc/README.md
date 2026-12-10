@@ -2,9 +2,9 @@
 
 Cross-language vectors for the experimental post-quantum signers (ML-DSA-44 and Falcon-512).
 
-| File              | Produced by                                     |
-| ----------------- | ----------------------------------------------- |
-| `rust.json`       | Rust `PqcSigner`: `fips204` 0.5, `fn-dsa` 0.3.0 |
+| File              | Produced by                                         |
+| ----------------- | --------------------------------------------------- |
+| `rust.json`       | Rust `PqcSigner`: `fips204` 0.5, `fn-dsa` 0.3.0     |
 | `typescript.json` | `@solana/keychain-pqc`: `@noble/post-quantum` 0.7.1 |
 
 Fields, all lowercase hex:
