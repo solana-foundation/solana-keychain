@@ -53,7 +53,7 @@ Keys move between this package and the Rust `memory_pqc` signer, and signatures 
 - **Falcon-512:** the seed is not portable. Rust uses a 32-byte `fn-dsa` 0.3 seed and this package uses `@noble/post-quantum`'s 48-byte seed; the two derive different keys. A 32-byte Falcon-512 seed is rejected with `SIGNER_INVALID_PRIVATE_KEY`.
 - **Secret key:** the full secret key (2,560 bytes for ML-DSA-44, 1,281 bytes for Falcon-512) is the format to move a key between implementations. Pass it to `createMemoryPqcSignerFromBytes`.
 
-Golden vectors from each implementation live in [`test-vectors/pqc/`](../../../test-vectors/pqc). The TypeScript and Rust suites both read both files, and the Rust suite checks the TypeScript signatures with Vector's verifier.
+Golden vectors from each implementation live in [`test-vectors/pqc/`](../../../test-vectors/pqc). This package's suite reads both files.
 
 ## Caveats
 

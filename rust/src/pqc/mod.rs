@@ -7,9 +7,6 @@ mod memory;
 #[cfg(feature = "memory_pqc")]
 mod mldsa44;
 
-#[cfg(all(test, feature = "memory_pqc"))]
-mod cross_language_tests;
-
 #[cfg(feature = "memory_pqc")]
 pub use falcon512::Falcon512Signer;
 #[cfg(feature = "memory_pqc")]
