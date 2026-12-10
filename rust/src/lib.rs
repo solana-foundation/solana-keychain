@@ -21,6 +21,7 @@
 //! - `openfort`: Openfort backend wallet integration
 //! - `utila`: Utila MPC wallet integration
 //! - `fordefi`: Fordefi MPC custody integration
+//! - `vector`: experimental Vector account signer over a post-quantum key (sdk-v4 only, not in `all`)
 //! - `all`: Enable all signer backends
 //!
 //! ## SDK Version Selection
@@ -85,6 +86,8 @@ pub mod para;
 pub mod pqc;
 #[cfg(feature = "utila")]
 pub mod utila;
+#[cfg(all(feature = "vector", feature = "sdk-v4"))]
+pub mod vector;
 
 pub use error::SignerError;
 pub use http_client_config::HttpClientConfig;
@@ -144,6 +147,8 @@ pub use traits::PqcSigner;
 pub use transaction_util::PendingTransactionId;
 #[cfg(feature = "utila")]
 pub use utila::{UtilaSigner, UtilaSignerConfig};
+#[cfg(all(feature = "vector", feature = "sdk-v4"))]
+pub use vector::{VectorExpiry, VectorSigner, VectorSignerConfig};
 
 // Ensure at least one signer backend is enabled
 #[cfg(not(any(
@@ -167,6 +172,9 @@ pub use utila::{UtilaSigner, UtilaSignerConfig};
 compile_error!(
     "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, or memory_pqc"
 );
+
+#[cfg(all(feature = "vector", any(feature = "sdk-v2", feature = "sdk-v3")))]
+compile_error!("The vector feature requires sdk-v4: Vector transactions are V1.");
 
 /// Unified signer enum supporting multiple backends
 pub enum Signer {

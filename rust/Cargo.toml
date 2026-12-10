@@ -86,6 +86,7 @@ all = [
 _remote = []
 
 memory_pqc = ["dep:fips204", "dep:fn-dsa", "dep:rand_core"]
+vector = ["memory_pqc", "dep:vector-core", "dep:reqwest", "_remote"]
 
 # SDK version selection (mutually exclusive)
 sdk-v2 = ["dep:solana-sdk"]
@@ -168,6 +169,7 @@ rsa = { version = "0.10", optional = true, features = ["pkcs1v15"] }
 fips204 = { version = "0.5", optional = true, default-features = false, features = ["ml-dsa-44", "default-rng"] }
 fn-dsa = { version = "=0.3.0", optional = true }
 rand_core = { version = "0.6", optional = true, features = ["getrandom"] }
+vector-core = { git = "https://github.com/tiago18c/vector", rev = "6d893b5b7f056b4daf7155637c8574cbb2c7f37e", optional = true }
 
 # Core dependencies (used by all signers for transaction serialization)
 bincode = "1.3"
