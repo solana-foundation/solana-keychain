@@ -134,3 +134,14 @@ pub trait SendingSigner: SolanaSigner {
         tx: &VersionedTransaction,
     ) -> Result<Signature, SignerError>;
 }
+
+/// An experimental post-quantum signer, independent of [`SolanaSigner`].
+///
+/// `message` is signed as given; any domain framing is the caller's job.
+#[cfg(feature = "_pqc")]
+#[async_trait]
+pub trait PqcSigner: Send + Sync {
+    fn pqc_public_key(&self) -> crate::pqc::PqcPublicKey;
+
+    async fn sign_pqc(&self, message: &[u8]) -> Result<crate::pqc::PqcSignature, SignerError>;
+}

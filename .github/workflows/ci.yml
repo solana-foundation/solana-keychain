@@ -147,14 +147,14 @@ jobs:
       - name: Build and test with SDK ${{ matrix.sdk_version }}
         run: |
           if [ "${{ matrix.sdk_version }}" = "v2" ]; then
-            cargo build --locked --features ${{ matrix.backend }},sdk-v2,unsafe-debug
-            cargo test --locked --features ${{ matrix.backend }},sdk-v2,unsafe-debug
+            cargo build --locked --features ${{ matrix.backend }},pqc_all,sdk-v2,unsafe-debug
+            cargo test --locked --features ${{ matrix.backend }},pqc_all,sdk-v2,unsafe-debug
           elif [ "${{ matrix.sdk_version }}" = "v3" ]; then
-            cargo build --locked --no-default-features --features ${{ matrix.backend }},sdk-v3,unsafe-debug
-            cargo test --locked --no-default-features --features ${{ matrix.backend }},sdk-v3,unsafe-debug
+            cargo build --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v3,unsafe-debug
+            cargo test --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v3,unsafe-debug
           else
-            cargo build --locked --no-default-features --features ${{ matrix.backend }},sdk-v4,unsafe-debug
-            cargo test --locked --no-default-features --features ${{ matrix.backend }},sdk-v4,unsafe-debug
+            cargo build --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v4,unsafe-debug
+            cargo test --locked --no-default-features --features ${{ matrix.backend }},pqc_all,sdk-v4,unsafe-debug
           fi
 
   rust-integration-test:
@@ -247,8 +247,8 @@ jobs:
           shared-key: rust-lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy SDK v2
-        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v2,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_ci_features }},pqc_all,sdk-v2,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v3
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v3,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},pqc_all,sdk-v3,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v4
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v4,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},pqc_all,sdk-v4,unsafe-debug,integration-tests -- -D warnings

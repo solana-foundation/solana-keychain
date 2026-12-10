@@ -1,11 +1,11 @@
 set shell := ["bash", "-uc"]
 
-sdkv2 := "all,sdk-v2,unsafe-debug"
-sdkv3 := "all,sdk-v3,unsafe-debug"
-sdkv4 := "all,sdk-v4,unsafe-debug"
-sdkv2_int := "all,sdk-v2,unsafe-debug,integration-tests"
-sdkv3_int := "all,sdk-v3,unsafe-debug,integration-tests"
-sdkv4_int := "all,sdk-v4,unsafe-debug,integration-tests"
+sdkv2 := "all,pqc_all,sdk-v2,unsafe-debug"
+sdkv3 := "all,pqc_all,sdk-v3,unsafe-debug"
+sdkv4 := "all,pqc_all,sdk-v4,unsafe-debug"
+sdkv2_int := "all,pqc_all,sdk-v2,unsafe-debug,integration-tests"
+sdkv3_int := "all,pqc_all,sdk-v3,unsafe-debug,integration-tests"
+sdkv4_int := "all,pqc_all,sdk-v4,unsafe-debug,integration-tests"
 integration_tests := "test_fireblocks_integration test_privy_integration test_turnkey_integration test_vault_integration test_aws_kms_integration test_fordefi_integration"
 
 # The Ledger backend's recipes live with its code. See the forwarders below.
@@ -42,9 +42,9 @@ rust-fmt:
 
 [working-directory: 'rust']
 rust-build:
-    cargo build --no-default-features --features all,sdk-v2
-    cargo build --no-default-features --features all,sdk-v3
-    cargo build --no-default-features --features all,sdk-v4
+    cargo build --no-default-features --features all,pqc_all,sdk-v2
+    cargo build --no-default-features --features all,pqc_all,sdk-v3
+    cargo build --no-default-features --features all,pqc_all,sdk-v4
 
 [working-directory: 'rust']
 rust-test:

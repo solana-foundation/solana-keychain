@@ -81,6 +81,8 @@ pub mod ledger;
 pub mod openfort;
 #[cfg(feature = "para")]
 pub mod para;
+#[cfg(feature = "_pqc")]
+pub mod pqc;
 #[cfg(feature = "utila")]
 pub mod utila;
 
@@ -132,6 +134,14 @@ pub use ledger::{
 pub use openfort::{OpenfortSigner, OpenfortSignerConfig};
 #[cfg(feature = "para")]
 pub use para::{ParaSigner, ParaSignerConfig};
+#[cfg(feature = "pqc_falcon512")]
+pub use pqc::Falcon512Signer;
+#[cfg(feature = "pqc_mldsa44")]
+pub use pqc::MlDsa44Signer;
+#[cfg(feature = "_pqc")]
+pub use pqc::{PqcPublicKey, PqcScheme, PqcSignature};
+#[cfg(feature = "_pqc")]
+pub use traits::PqcSigner;
 #[cfg(any(feature = "crossmint", feature = "fordefi"))]
 pub use transaction_util::PendingTransactionId;
 #[cfg(feature = "utila")]
