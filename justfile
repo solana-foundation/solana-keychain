@@ -567,7 +567,7 @@ release-ts: _check-ts-release
     echo "Updating to $version..."
 
     # Update version in all packages
-    PACKAGES="core aws-kms cdp dfns fireblocks fordefi gcp-kms memory openfort para privy turnkey utila vault keychain kit-plugin test-utils crossmint pqc"
+    PACKAGES="core aws-kms cdp dfns fireblocks fordefi gcp-kms memory openfort para privy turnkey utila vault keychain kit-plugin test-utils crossmint"
     for pkg in $PACKAGES; do
         echo "  Updating packages/${pkg}..."
         cd packages/${pkg}
@@ -600,7 +600,7 @@ release-ts: _check-ts-release
         echo "   $MISSING"
         echo ""
         echo "   For each, after building the workspace:"
-        echo "     cd typescript/packages/<name> && npm publish --access public"
+        echo "     cd typescript/packages/<name> && pnpm pack && npm publish <tarball>.tgz --access public"
         echo "   Then verify with 'npm view <NPM_NAME>' before triggering CI."
         echo ""
         read -p "Continue with version bump anyway? [y/N] " ok

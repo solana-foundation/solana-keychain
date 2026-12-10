@@ -151,7 +151,10 @@ jobs:
         id: version
         working-directory: typescript
         run: |
-          VERSION=$(node -p "require('./packages/keychain/package.json').version")
+          # pqc is experimental and versioned on its own 0.0.x line, never in lockstep
+          VERSION_SOURCE=keychain
+          if [ "${{ github.event.inputs.package }}" = "pqc" ]; then VERSION_SOURCE=pqc; fi
+          VERSION=$(node -p "require('./packages/${VERSION_SOURCE}/package.json').version")
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Target version: $VERSION"
 
@@ -190,13 +193,26 @@ jobs:
             echo ""
             echo "::error::The following packages cannot be published by CI:$MISSING"
             echo ""
-            echo "If a package is brand new, an org maintainer must run a manual first-publish:"
-            echo "  cd typescript/packages/<name> && pnpm build && npm publish --access public"
+            echo "If a package is brand new, an org maintainer must run a manual first-publish"
+            echo "(pnpm pack resolves workspace:* deps; npm publish from the package dir would not):"
+            echo "  cd typescript/packages/<name> && pnpm build && pnpm pack && npm publish <tarball>.tgz --access public"
+            echo "then add this workflow as the package's trusted publisher on npmjs.com."
             echo "Then verify with 'npm view <NPM_NAME>' and re-run this workflow."
             exit 1
           fi
           echo ""
           echo "✓ all target packages exist on npm"
+
+          # A standalone pqc run pins its workspace:* core dep to core's current
+          # version, which must already be on npm.
+          if [ "${{ github.event.inputs.package }}" = "pqc" ]; then
+            CORE_VERSION=$(node -p "require('./typescript/packages/core/package.json').version")
+            if ! npm view "@solana/keychain-core@${CORE_VERSION}" version >/dev/null 2>&1; then
+              echo "::error::@solana/keychain-core@${CORE_VERSION} is not on npm; publish core before pqc"
+              exit 1
+            fi
+            echo "✓ @solana/keychain-core@${CORE_VERSION} is on npm"
+          fi
 
       - name: Check if prerelease
         id: prerelease
@@ -208,6 +224,15 @@ jobs:
           else
             echo "is_prerelease=false" >> $GITHUB_OUTPUT
             echo "npm_tag=latest" >> $GITHUB_OUTPUT
+          fi
+
+          SELECTED="${{ github.event.inputs.package }}"
+          if [ "$SELECTED" != "all" ]; then
+            PKG_TAG=$(node -p "require('./typescript/packages/${SELECTED}/package.json').publishConfig?.tag || ''")
+            if [ -n "$PKG_TAG" ]; then
+              echo "npm_tag=${PKG_TAG}" >> $GITHUB_OUTPUT
+              echo "Using '${PKG_TAG}' npm tag from packages/${SELECTED} publishConfig"
+            fi
           fi
 
       - name: Build all packages
@@ -492,6 +517,7 @@ jobs:
           echo "## TypeScript Packages Published" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Version**: \`${VERSION}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**npm tag**: \`${{ steps.prerelease.outputs.npm_tag }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Published Packages" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

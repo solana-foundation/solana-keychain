@@ -9,8 +9,10 @@ In-memory post-quantum signers (ML-DSA-44 and Falcon-512) for TypeScript.
 ## Installation
 
 ```bash
-pnpm add @solana/keychain-pqc
+pnpm add @solana/keychain-pqc@experimental
 ```
+
+Releases are versioned `0.0.x` and published under the `experimental` npm tag. Every release may break the API: pin an exact version.
 
 It uses `SignerError` from `@solana/keychain-core`, so it shares core's `@solana/*` peer dependencies. pnpm and npm install them for you.
 

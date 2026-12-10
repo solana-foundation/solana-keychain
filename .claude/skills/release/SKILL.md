@@ -94,13 +94,14 @@ git commit -m "chore: bump rust version to vX.Y.Z"
 
 ## Step 4: Bump the TypeScript versions
 
-Skip if TypeScript is not part of this release. Every package plus the root must carry the same version: the publish workflow refuses to run when they disagree.
+Skip if TypeScript is not part of this release. Every package except `pqc` (see below), plus the root, must carry the same version: the publish workflow refuses to publish a package whose version differs from `@solana/keychain`.
 
 Derive the package list from the directory rather than hardcoding it: the set grows with every new backend, and a stale list silently skips bumping one.
 
 ```bash
 cd typescript
 for pkg in packages/*; do
+  [ "$pkg" = "packages/pqc" ] && continue
   (cd "$pkg" && npm version "A.B.C" --no-git-tag-version)
 done
 npm version "A.B.C" --no-git-tag-version
@@ -109,7 +110,7 @@ cd ..
 
 `pnpm-lock.yaml` needs no update: internal dependencies use `workspace:*`.
 
-The experimental `@solana/keychain-pqc` is bumped with the rest but is not in the publish workflow's `all` set: it is published only on request, as its own `package=pqc` run.
+The experimental `@solana/keychain-pqc` is the one exception: it is versioned on its own `0.0.x` line, is not in the publish workflow's `all` set, and always publishes under the `experimental` npm tag (from its `publishConfig.tag`). Bump it only when asked (`npm version patch --no-git-tag-version` in `packages/pqc`), and publish it as its own `package=pqc` run after the `@solana/keychain-core` version it depends on is on npm.
 
 Then run `just ts-treeshake` if exports changed since the last release.
 

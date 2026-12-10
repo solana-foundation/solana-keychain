@@ -1,7 +1,7 @@
 {
     "name": "@solana/keychain-pqc",
     "author": "Solana Foundation",
-    "version": "2.1.0-beta.1",
+    "version": "0.0.0",
     "description": "Experimental, unaudited post-quantum (ML-DSA-44, Falcon-512) in-memory signers. For testing only.",
     "license": "MIT",
     "repository": "https://github.com/solana-foundation/solana-keychain",
@@ -63,6 +63,7 @@
         "@solana/transactions": "8.3.0"
     },
     "publishConfig": {
-        "access": "public"
+        "access": "public",
+        "tag": "experimental"
     }
 }
