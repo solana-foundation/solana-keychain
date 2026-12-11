@@ -85,9 +85,6 @@ gh workflow run "Publish TypeScript Packages (Manual)" \
   -f publish-to-npm=true \
   -f create-github-release=true
 
-# `all` leaves out the experimental @solana/keychain-pqc. Publish it only when
-# asked, as its own run with `-f package=pqc`.
-
 # python/ (pyproject.toml, ...)
 gh workflow run "Publish Python Package (Manual)" \
   --repo solana-foundation/solana-keychain \

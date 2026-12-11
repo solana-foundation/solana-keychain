@@ -1,6 +1,6 @@
 # Audit Status
 
-Last updated: 2026-12-10
+Last updated: 2026-10-01
 
 ## Current Baseline
 
@@ -37,10 +37,6 @@ git show --stat 6461a18
 
 - **Kotlin**: not audited. Added after the audited-through commit, so the
   unaudited delta shows it. Covers `kotlin/` only.
-- **Post-quantum signers**: not audited, experimental, for testing only. Not a
-  `SolanaSigner` backend. Added after the audited-through commit, so the
-  unaudited delta shows them. Covers `rust/src/pqc` (opt-in `memory_pqc`,
-  `aws_kms_pqc` and `gcp_kms_pqc` features) and `typescript/packages/pqc` (`@solana/keychain-pqc`).
 
 ## Previous Audits
 

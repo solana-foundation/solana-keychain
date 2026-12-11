@@ -21,11 +21,6 @@
 //! - `openfort`: Openfort backend wallet integration
 //! - `utila`: Utila MPC wallet integration
 //! - `fordefi`: Fordefi MPC custody integration
-//! - `memory_pqc`: experimental in-memory ML-DSA-44 and Falcon-512 signers (not in `all`)
-//! - `aws_kms_pqc`: experimental AWS KMS ML-DSA-44 signer (not in `all`)
-//! - `gcp_kms_pqc`: experimental GCP Cloud KMS ML-DSA-44 signer (not in `all`)
-//! - `pqc_all`: enable all experimental post-quantum signer backends
-//! - `vector`: experimental Vector account signer over a post-quantum key (sdk-v4 only, not in `all`)
 //! - `all`: Enable all signer backends
 //!
 //! ## SDK Version Selection
@@ -86,12 +81,8 @@ pub mod ledger;
 pub mod openfort;
 #[cfg(feature = "para")]
 pub mod para;
-#[cfg(feature = "_pqc")]
-pub mod pqc;
 #[cfg(feature = "utila")]
 pub mod utila;
-#[cfg(all(feature = "vector", feature = "sdk-v4"))]
-pub mod vector;
 
 pub use error::SignerError;
 pub use http_client_config::HttpClientConfig;
@@ -141,22 +132,10 @@ pub use ledger::{
 pub use openfort::{OpenfortSigner, OpenfortSignerConfig};
 #[cfg(feature = "para")]
 pub use para::{ParaSigner, ParaSignerConfig};
-#[cfg(feature = "aws_kms_pqc")]
-pub use pqc::{AwsKmsPqcSigner, AwsKmsPqcSignerConfig};
-#[cfg(feature = "memory_pqc")]
-pub use pqc::{Falcon512Signer, MemoryPqcSigner, MlDsa44Signer};
-#[cfg(feature = "gcp_kms_pqc")]
-pub use pqc::{GcpKmsPqcSigner, GcpKmsPqcSignerConfig};
-#[cfg(feature = "_pqc")]
-pub use pqc::{PqcPublicKey, PqcScheme, PqcSignature};
-#[cfg(feature = "_pqc")]
-pub use traits::PqcSigner;
 #[cfg(any(feature = "crossmint", feature = "fordefi"))]
 pub use transaction_util::PendingTransactionId;
 #[cfg(feature = "utila")]
 pub use utila::{UtilaSigner, UtilaSignerConfig};
-#[cfg(all(feature = "vector", feature = "sdk-v4"))]
-pub use vector::{VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConfig, VectorState};
 
 // Ensure at least one signer backend is enabled
 #[cfg(not(any(
@@ -174,15 +153,11 @@ pub use vector::{VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConf
     feature = "openfort",
     feature = "utila",
     feature = "fordefi",
-    feature = "ledger",
-    feature = "_pqc"
+    feature = "ledger"
 )))]
 compile_error!(
-    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, memory_pqc, aws_kms_pqc, gcp_kms_pqc, or vector"
+    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, or ledger"
 );
-
-#[cfg(all(feature = "vector", any(feature = "sdk-v2", feature = "sdk-v3")))]
-compile_error!("The vector feature requires sdk-v4: Vector transactions are V1.");
 
 /// Unified signer enum supporting multiple backends
 pub enum Signer {
@@ -530,35 +505,35 @@ impl Signer {
     /// The wrapped backend as a [`TransactionSigner`], or `None` when the
     /// provider broadcasts instead of returning signed bytes.
     pub fn as_transaction_signer(&self) -> Option<&dyn TransactionSigner> {
-        match *self {
+        match self {
             #[cfg(feature = "memory")]
-            Signer::Memory(ref s) => Some(s),
+            Signer::Memory(s) => Some(s),
             #[cfg(feature = "vault")]
-            Signer::Vault(ref s) => Some(s),
+            Signer::Vault(s) => Some(s),
             #[cfg(feature = "privy")]
-            Signer::Privy(ref s) => Some(s),
+            Signer::Privy(s) => Some(s),
             #[cfg(feature = "turnkey")]
-            Signer::Turnkey(ref s) => Some(s),
+            Signer::Turnkey(s) => Some(s),
             #[cfg(feature = "aws_kms")]
-            Signer::AwsKms(ref s) => Some(s),
+            Signer::AwsKms(s) => Some(s),
             #[cfg(feature = "fireblocks")]
-            Signer::Fireblocks(ref s) => Some(s),
+            Signer::Fireblocks(s) => Some(s),
             #[cfg(feature = "gcp_kms")]
-            Signer::GcpKms(ref s) => Some(s),
+            Signer::GcpKms(s) => Some(s),
             #[cfg(feature = "cdp")]
-            Signer::Cdp(ref s) => Some(s),
+            Signer::Cdp(s) => Some(s),
             #[cfg(feature = "dfns")]
-            Signer::Dfns(ref s) => Some(s),
+            Signer::Dfns(s) => Some(s),
             #[cfg(feature = "openfort")]
-            Signer::Openfort(ref s) => Some(s),
+            Signer::Openfort(s) => Some(s),
             #[cfg(feature = "para")]
-            Signer::Para(ref s) => Some(s),
+            Signer::Para(s) => Some(s),
             #[cfg(feature = "utila")]
-            Signer::Utila(ref s) => Some(s),
+            Signer::Utila(s) => Some(s),
             #[cfg(feature = "fordefi")]
-            Signer::FordefiBlackBox(ref s) => Some(s),
+            Signer::FordefiBlackBox(s) => Some(s),
             #[cfg(feature = "ledger")]
-            Signer::Ledger(ref s) => Some(s),
+            Signer::Ledger(s) => Some(s),
             #[cfg(feature = "crossmint")]
             Signer::Crossmint(_) => None,
             #[cfg(feature = "fordefi")]
@@ -594,42 +569,42 @@ impl Signer {
 }
 
 macro_rules! dispatch_signer {
-    ($self:ident, $signer:ident => $body:expr) => {
-        match *$self {
+    ($self:ident, $signer:pat => $body:expr) => {
+        match $self {
             #[cfg(feature = "memory")]
-            Signer::Memory(ref $signer) => $body,
+            Signer::Memory($signer) => $body,
             #[cfg(feature = "vault")]
-            Signer::Vault(ref $signer) => $body,
+            Signer::Vault($signer) => $body,
             #[cfg(feature = "privy")]
-            Signer::Privy(ref $signer) => $body,
+            Signer::Privy($signer) => $body,
             #[cfg(feature = "turnkey")]
-            Signer::Turnkey(ref $signer) => $body,
+            Signer::Turnkey($signer) => $body,
             #[cfg(feature = "aws_kms")]
-            Signer::AwsKms(ref $signer) => $body,
+            Signer::AwsKms($signer) => $body,
             #[cfg(feature = "fireblocks")]
-            Signer::Fireblocks(ref $signer) => $body,
+            Signer::Fireblocks($signer) => $body,
             #[cfg(feature = "gcp_kms")]
-            Signer::GcpKms(ref $signer) => $body,
+            Signer::GcpKms($signer) => $body,
             #[cfg(feature = "cdp")]
-            Signer::Cdp(ref $signer) => $body,
+            Signer::Cdp($signer) => $body,
             #[cfg(feature = "dfns")]
-            Signer::Dfns(ref $signer) => $body,
+            Signer::Dfns($signer) => $body,
             #[cfg(feature = "openfort")]
-            Signer::Openfort(ref $signer) => $body,
+            Signer::Openfort($signer) => $body,
             #[cfg(feature = "para")]
-            Signer::Para(ref $signer) => $body,
+            Signer::Para($signer) => $body,
             #[cfg(feature = "crossmint")]
-            Signer::Crossmint(ref $signer) => $body,
+            Signer::Crossmint($signer) => $body,
             #[cfg(feature = "utila")]
-            Signer::Utila(ref $signer) => $body,
+            Signer::Utila($signer) => $body,
             #[cfg(feature = "fordefi")]
-            Signer::FordefiBlackBox(ref $signer) => $body,
+            Signer::FordefiBlackBox($signer) => $body,
             #[cfg(feature = "fordefi")]
-            Signer::FordefiNativeAuto(ref $signer) => $body,
+            Signer::FordefiNativeAuto($signer) => $body,
             #[cfg(feature = "fordefi")]
-            Signer::FordefiNativeManual(ref $signer) => $body,
+            Signer::FordefiNativeManual($signer) => $body,
             #[cfg(feature = "ledger")]
-            Signer::Ledger(ref $signer) => $body,
+            Signer::Ledger($signer) => $body,
         }
     };
 }
