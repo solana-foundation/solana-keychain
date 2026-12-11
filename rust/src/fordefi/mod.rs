@@ -425,7 +425,7 @@ impl FordefiCore {
         fee: Option<&FordefiSolanaFee>,
         push_mode: FordefiPushMode,
         data_bytes: &[u8],
-    ) -> Result<String, SignerError> {
+    ) -> Result<(String, String), SignerError> {
         let request = SolanaTransactionRequest {
             vault_id: self.vault_id.clone(),
             signer_type: "api_signer",
@@ -455,12 +455,14 @@ impl FordefiCore {
         namespaced.extend_from_slice(data_bytes);
         let idempotency_key = idempotency_key_from_message(&namespaced);
 
-        self.submit_request(
-            &request,
-            Some(&idempotency_key),
-            push_mode == FordefiPushMode::Auto,
-        )
-        .await
+        let tx_id = self
+            .submit_request(
+                &request,
+                Some(&idempotency_key),
+                push_mode == FordefiPushMode::Auto,
+            )
+            .await?;
+        Ok((tx_id, idempotency_key))
     }
 
     /// Submit a native Solana message request.
@@ -733,7 +735,7 @@ impl FordefiNativeAutoSigner {
     ) -> Result<Signature, SignerError> {
         self.validate_transaction(transaction)?;
         let message_data = transaction.message.serialize();
-        let tx_id = self
+        let (tx_id, idempotency_key) = self
             .core
             .submit_solana_transaction(
                 &self.chain,
@@ -756,7 +758,7 @@ impl FordefiNativeAutoSigner {
             SignerError::BroadcastUnconfirmed {
                 provider_tx_id: Some(tx_id.clone()),
                 provider_status: None,
-                idempotency_key: None,
+                idempotency_key: Some(idempotency_key.clone()),
                 transaction_signature: None,
                 detail: error.detail_string(),
             }
@@ -925,7 +927,7 @@ impl FordefiNativeManualSigner {
     ) -> Result<SignedTransaction, SignerError> {
         self.validate_transaction(transaction)?;
         let message_data = transaction.message.serialize();
-        let tx_id = self
+        let (tx_id, _) = self
             .core
             .submit_solana_transaction(
                 &self.chain,
