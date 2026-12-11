@@ -1,5 +1,4 @@
 use crate::sdk_adapter::Hash;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use std::error::Error;
 use std::str::FromStr;
 
@@ -113,46 +112,4 @@ pub async fn confirm_transaction(
     }
 
     Err(format!("Timed out waiting for confirmation of {signature}").into())
-}
-
-/// Fetch an account's data (`None` when it does not exist) and the slot the
-/// RPC read it at, via `getAccountInfo` at `confirmed`.
-pub async fn get_account_info(
-    rpc_url: &str,
-    address: &str,
-) -> Result<(Option<Vec<u8>>, u64), Box<dyn Error>> {
-    let client = reqwest::Client::new();
-
-    let request_body = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "getAccountInfo",
-        "params": [address, { "encoding": "base64", "commitment": "confirmed" }]
-    });
-
-    let response = client
-        .post(rpc_url)
-        .header("Content-Type", "application/json")
-        .json(&request_body)
-        .send()
-        .await?;
-
-    let response_json: serde_json::Value = response.json().await?;
-
-    if let Some(error) = response_json.get("error") {
-        return Err(format!("getAccountInfo RPC error: {error}").into());
-    }
-
-    let result = &response_json["result"];
-    let slot = result["context"]["slot"]
-        .as_u64()
-        .ok_or("getAccountInfo response missing slot")?;
-    let value = &result["value"];
-    if value.is_null() {
-        return Ok((None, slot));
-    }
-    let data = value["data"][0]
-        .as_str()
-        .ok_or("getAccountInfo response missing data")?;
-    Ok((Some(STANDARD.decode(data)?), slot))
 }
