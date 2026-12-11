@@ -27,7 +27,6 @@ on:
           - vault
           - keychain
           - kit-plugin
-          - pqc
       publish-to-npm:
         description: 'Publish to npm registry'
         required: true
