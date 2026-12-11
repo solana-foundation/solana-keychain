@@ -165,7 +165,7 @@ p256 = { version = "0.13.2", optional = true, features = ["pem"] }
 hex = { version = "0.4.3", optional = true }
 chrono = { version = "0.4.42", optional = true }
 # default-features off on both drops `default-https-client`, whose only rustls
-# provider is aws-lc-rs. The connector is built explicitly in src/aws_kms.
+# provider is aws-lc-rs. The connector is built explicitly in src/http_client_config.rs.
 aws-sdk-kms = { version = "1.97.0", optional = true, default-features = false, features = ["rt-tokio"] }
 aws-config = { version = "1.1.7", optional = true, default-features = false, features = [
     "rt-tokio",

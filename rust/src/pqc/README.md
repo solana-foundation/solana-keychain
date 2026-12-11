@@ -36,7 +36,6 @@ Both KMS signers implement `PqcSigner` for ML-DSA-44 keys only, sign raw message
 - **Public key provisioning**: `from_config` (and `from_client`) accepts an optional pinned `public_key: Option<[u8; 1312]>`. When `None`, the signer fetches and validates the public key from KMS at startup (AWS `GetPublicKey` SubjectPublicKeyInfo DER with RFC 9881 OID `2.16.840.1.101.3.4.3.17`; GCP `GetPublicKey` with `PublicKeyFormat::NistPqc`). When `Some`, no network call is made on construction and every signature is verified against the pinned key. Sync `with_client` takes a pinned `[u8; 1312]`.
 - **Health check**: Both signers expose an inherent `pub async fn is_available(&self) -> bool` checking key metadata/algorithm and matching `GetPublicKey` output against the signer's public key.
 - **Pure ML-DSA only**: Messages exceeding the provider's raw message limit are rejected before calling KMS (`EXTERNAL_MU` is not supported).
-- **Integration tests**: Live KMS tests live in `rust/src/tests/test_aws_kms_pqc_integration.rs` (`AWS_KMS_PQC_KEY_ID`, optional `AWS_KMS_PQC_REGION`) and `rust/src/tests/test_gcp_kms_pqc_integration.rs` (`GCP_KMS_PQC_KEY_NAME`) behind the `integration-tests` feature.
 
 ## Caveats
 

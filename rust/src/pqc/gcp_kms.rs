@@ -17,7 +17,7 @@ use crate::error::SignerError;
 use crate::traits::PqcSigner;
 
 /// Maximum raw message size accepted by GCP Cloud KMS `AsymmetricSign` (`data` field).
-pub const GCP_KMS_MAX_RAW_MESSAGE_LEN: usize = 65_536;
+const GCP_KMS_MAX_RAW_MESSAGE_LEN: usize = 65_536;
 
 /// Configuration for creating a [`GcpKmsPqcSigner`].
 #[derive(Clone)]
@@ -100,12 +100,12 @@ impl GcpKmsPqcSigner {
         key_name: String,
         public_key: [u8; MLDSA44_PUBLIC_KEY_LEN],
     ) -> Result<Self, SignerError> {
-        let (verifying_key, raw) = parse_mldsa44_public_key(&public_key)?;
+        let verifying_key = parse_mldsa44_public_key(public_key)?;
 
         Ok(Self {
             client,
             key_name,
-            public_key: raw,
+            public_key,
             verifying_key,
         })
     }
@@ -171,8 +171,12 @@ async fn fetch_mldsa44_public_key(
         SignerError::InvalidPublicKey("No public key in GCP KMS GetPublicKey response".to_string())
     })?;
 
-    let (_, raw) = parse_mldsa44_public_key(pk_data.data.as_ref())?;
-    Ok(raw)
+    pk_data.data.as_ref().try_into().map_err(|_| {
+        SignerError::InvalidPublicKey(format!(
+            "ML-DSA-44 public key must be {MLDSA44_PUBLIC_KEY_LEN} bytes, got {}",
+            pk_data.data.len()
+        ))
+    })
 }
 
 #[async_trait]
@@ -435,24 +439,29 @@ mod tests {
 
     #[tokio::test]
     #[serial]
-    async fn sign_pqc_rejects_oversized_message_before_calling_kms() {
+    async fn sign_pqc_rejects_only_messages_over_limit_before_calling_kms() {
         let (_metadata, _env) = setup_metadata_env().await;
         let kms_server = MockServer::start().await;
         let (pk, _) = test_keypair(&SEED);
 
         Mock::given(any())
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
+            .respond_with(ResponseTemplate::new(400))
+            .expect(1)
             .mount(&kms_server)
             .await;
 
         let client = create_test_client(&kms_server.uri()).await;
         let signer = GcpKmsPqcSigner::with_client(client, TEST_KEY_NAME.to_string(), pk).unwrap();
-        let err = signer
+        let at_limit = signer
+            .sign_pqc(&vec![0u8; GCP_KMS_MAX_RAW_MESSAGE_LEN])
+            .await
+            .unwrap_err();
+        assert!(matches!(at_limit, SignerError::RemoteApiError { .. }));
+        let over_limit = signer
             .sign_pqc(&vec![0u8; GCP_KMS_MAX_RAW_MESSAGE_LEN + 1])
             .await
             .unwrap_err();
-        assert!(matches!(err, SignerError::SigningFailed(_)));
+        assert!(matches!(over_limit, SignerError::SigningFailed(_)));
     }
 
     #[tokio::test]
@@ -481,6 +490,8 @@ mod tests {
                 GcpKmsPqcSigner::with_client(client, TEST_KEY_NAME.to_string(), pk).unwrap();
             let err = signer.sign_pqc(b"test").await.unwrap_err();
             assert!(matches!(err, SignerError::RemoteApiError { .. }));
+            assert!(!err.to_string().contains("request failed"));
+            assert!(!format!("{err:?}").contains("request failed"));
         }
     }
 

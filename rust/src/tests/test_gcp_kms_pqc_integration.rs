@@ -35,6 +35,10 @@ mod tests {
         dotenv().ok();
 
         let Ok(key_name) = env::var(GCP_KMS_PQC_KEY_NAME) else {
+            assert!(
+                env::var("CI").is_err(),
+                "{GCP_KMS_PQC_KEY_NAME} must be set in CI"
+            );
             eprintln!(
                 "skipping GcpKmsPqcSigner integration test: {GCP_KMS_PQC_KEY_NAME} is not set"
             );
@@ -63,7 +67,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_gcp_kms_pqc_sign_pqc() {
-        // Unpinned: fetches and validates NIST_PQC public key via live GetPublicKey.
         let Some(signer) = get_signer(None).await else {
             return;
         };
@@ -83,7 +86,6 @@ mod tests {
         verify_signature(&MLDSA44, &pk_bytes, &digest, &sig_bytes)
             .expect("vector_core should accept live GCP KMS ML-DSA-44 signature");
 
-        // Pinned: uses the fetched key directly without a startup GetPublicKey call.
         let pinned = get_signer(Some(pk_bytes))
             .await
             .expect("key setting checked above");

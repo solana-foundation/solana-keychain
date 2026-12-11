@@ -32,6 +32,10 @@ mod tests {
         dotenv().ok();
 
         let Ok(key_id) = env::var(AWS_KMS_PQC_KEY_ID) else {
+            assert!(
+                env::var("CI").is_err(),
+                "{AWS_KMS_PQC_KEY_ID} must be set in CI"
+            );
             eprintln!("skipping AwsKmsPqcSigner integration test: {AWS_KMS_PQC_KEY_ID} is not set");
             return None;
         };
@@ -62,7 +66,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_aws_kms_pqc_sign_pqc() {
-        // Unpinned: fetches and validates SPKI DER public key via live GetPublicKey.
         let Some(signer) = get_signer(None).await else {
             return;
         };
@@ -82,7 +85,6 @@ mod tests {
         verify_signature(&MLDSA44, &pk_bytes, &digest, &sig_bytes)
             .expect("vector_core should accept live AWS KMS ML-DSA-44 signature");
 
-        // Pinned: uses the fetched key directly without a startup GetPublicKey call.
         let pinned = get_signer(Some(pk_bytes))
             .await
             .expect("key setting checked above");

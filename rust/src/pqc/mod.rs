@@ -91,21 +91,12 @@ impl PqcPublicKey {
 
 #[cfg(any(feature = "aws_kms_pqc", feature = "gcp_kms_pqc"))]
 pub(crate) fn parse_mldsa44_public_key(
-    bytes: &[u8],
-) -> Result<(PublicKey, [u8; MLDSA44_PUBLIC_KEY_LEN]), SignerError> {
+    raw: [u8; MLDSA44_PUBLIC_KEY_LEN],
+) -> Result<PublicKey, SignerError> {
     const _: () = assert!(PK_LEN == MLDSA44_PUBLIC_KEY_LEN && SIG_LEN == MLDSA44_SIGNATURE_LEN);
 
-    let raw: [u8; MLDSA44_PUBLIC_KEY_LEN] = bytes.try_into().map_err(|_| {
-        SignerError::InvalidPublicKey(format!(
-            "ML-DSA-44 public key must be {MLDSA44_PUBLIC_KEY_LEN} bytes, got {}",
-            bytes.len()
-        ))
-    })?;
-
-    let verifying_key = PublicKey::try_from_bytes(raw)
-        .map_err(|_| SignerError::InvalidPublicKey("Invalid ML-DSA-44 public key".to_string()))?;
-
-    Ok((verifying_key, raw))
+    PublicKey::try_from_bytes(raw)
+        .map_err(|_| SignerError::InvalidPublicKey("Invalid ML-DSA-44 public key".to_string()))
 }
 
 #[cfg(any(feature = "aws_kms_pqc", feature = "gcp_kms_pqc"))]
@@ -123,7 +114,7 @@ pub(crate) fn verify_mldsa44_signature(
 
     if !verifying_key.verify(message, &signature, &[]) {
         return Err(SignerError::SigningFailed(
-            "Signature verification failed — the returned signature does not match the public key"
+            "Signature verification failed: the returned signature does not match the public key"
                 .to_string(),
         ));
     }

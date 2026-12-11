@@ -23,7 +23,7 @@ const AWS_KMS_MLDSA44_KEY_SPEC: &str = "ML_DSA_44";
 const AWS_KMS_KEY_USAGE: &str = "SIGN_VERIFY";
 
 /// Maximum message size accepted by AWS KMS `Sign` with `MessageType::Raw`.
-pub const AWS_KMS_MAX_RAW_MESSAGE_LEN: usize = 4096;
+const AWS_KMS_MAX_RAW_MESSAGE_LEN: usize = 4096;
 
 /// DER SubjectPublicKeyInfo header for an ML-DSA-44 key (RFC 9881):
 /// SEQUENCE (1,330 bytes), AlgorithmIdentifier with OID 2.16.840.1.101.3.4.3.17
@@ -120,12 +120,12 @@ impl AwsKmsPqcSigner {
         key_id: String,
         public_key: [u8; MLDSA44_PUBLIC_KEY_LEN],
     ) -> Result<Self, SignerError> {
-        let (verifying_key, raw) = parse_mldsa44_public_key(&public_key)?;
+        let verifying_key = parse_mldsa44_public_key(public_key)?;
 
         Ok(Self {
             client,
             key_id,
-            public_key: raw,
+            public_key,
             verifying_key,
         })
     }
@@ -486,23 +486,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sign_pqc_rejects_oversized_message_before_calling_kms() {
+    async fn sign_pqc_rejects_only_messages_over_limit_before_calling_kms() {
         let mock_server = MockServer::start().await;
         let (pk, _) = test_keypair(&SEED);
 
         Mock::given(any())
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
+            .respond_with(ResponseTemplate::new(400))
+            .expect(1)
             .mount(&mock_server)
             .await;
 
         let client = create_test_client(&mock_server.uri());
         let signer = AwsKmsPqcSigner::with_client(client, TEST_KEY_ID.to_string(), pk).unwrap();
-        let err = signer
+        let at_limit = signer
+            .sign_pqc(&vec![0u8; AWS_KMS_MAX_RAW_MESSAGE_LEN])
+            .await
+            .unwrap_err();
+        assert!(matches!(at_limit, SignerError::RemoteApiError { .. }));
+        let over_limit = signer
             .sign_pqc(&vec![0u8; AWS_KMS_MAX_RAW_MESSAGE_LEN + 1])
             .await
             .unwrap_err();
-        assert!(matches!(err, SignerError::SigningFailed(_)));
+        assert!(matches!(over_limit, SignerError::SigningFailed(_)));
     }
 
     #[tokio::test]
@@ -527,6 +532,8 @@ mod tests {
             let signer = AwsKmsPqcSigner::with_client(client, TEST_KEY_ID.to_string(), pk).unwrap();
             let err = signer.sign_pqc(b"test").await.unwrap_err();
             assert!(matches!(err, SignerError::RemoteApiError { .. }));
+            assert!(!err.to_string().contains("request failed"));
+            assert!(!format!("{err:?}").contains("request failed"));
         }
     }
 

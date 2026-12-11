@@ -25,7 +25,6 @@ jobs:
       rust_v4_features: ${{ steps.resolve.outputs.rust_v4_features }}
       rust_integration_test_count: ${{ steps.resolve.outputs.rust_integration_test_count }}
       rust_ci_features: ${{ steps.resolve.outputs.rust_ci_features }}
-      rust_lint_features: ${{ steps.resolve.outputs.rust_lint_features }}
     steps:
       - name: Resolve enabled signers from repository variables
         id: resolve
@@ -141,9 +140,7 @@ jobs:
             core.setOutput('rust_unit_backend_count', String(rustUnitBackends.length));
             core.setOutput('rust_integration_tests_json', JSON.stringify(rustIntegrationTests));
             core.setOutput('rust_integration_test_count', String(rustIntegrationTests.length));
-            const rustAllEnabled = [...rustEnabledBackends, ...rustPqcBackends].join(',');
-            core.setOutput('rust_ci_features', rustAllEnabled);
-            core.setOutput('rust_lint_features', rustAllEnabled);
+            core.setOutput('rust_ci_features', [...rustEnabledBackends, ...rustPqcBackends].join(','));
             core.setOutput('rust_v4_features', enabled.vector ? ',vector,memory,memory_pqc' : '');
 
   rust-test:
@@ -282,8 +279,8 @@ jobs:
           shared-key: rust-lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy SDK v2
-        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_lint_features }},sdk-v2,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v2,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v3
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_lint_features }},sdk-v3,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v3,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v4
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_lint_features }}${{ needs.resolve-signers.outputs.rust_v4_features }},sdk-v4,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }}${{ needs.resolve-signers.outputs.rust_v4_features }},sdk-v4,unsafe-debug,integration-tests -- -D warnings
