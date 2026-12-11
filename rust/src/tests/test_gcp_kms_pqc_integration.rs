@@ -29,23 +29,32 @@ mod tests {
 
     const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
 
-    async fn get_signer(public_key: Option<[u8; MLDSA44_PUBLIC_KEY_LEN]>) -> GcpKmsPqcSigner {
+    async fn get_signer(
+        public_key: Option<[u8; MLDSA44_PUBLIC_KEY_LEN]>,
+    ) -> Option<GcpKmsPqcSigner> {
         dotenv().ok();
 
-        let key_name = env::var(GCP_KMS_PQC_KEY_NAME)
-            .expect("GCP_KMS_PQC_KEY_NAME must be set for integration tests");
+        let Ok(key_name) = env::var(GCP_KMS_PQC_KEY_NAME) else {
+            eprintln!(
+                "skipping GcpKmsPqcSigner integration test: {GCP_KMS_PQC_KEY_NAME} is not set"
+            );
+            return None;
+        };
 
         GcpKmsPqcSigner::from_config(GcpKmsPqcSignerConfig {
             key_name,
             public_key,
         })
         .await
+        .map(Some)
         .expect("Failed to create GcpKmsPqcSigner")
     }
 
     #[tokio::test]
     async fn test_gcp_kms_pqc_availability() {
-        let signer = get_signer(None).await;
+        let Some(signer) = get_signer(None).await else {
+            return;
+        };
         assert!(
             signer.is_available().await,
             "GCP KMS PQC signer should be available"
@@ -55,7 +64,9 @@ mod tests {
     #[tokio::test]
     async fn test_gcp_kms_pqc_sign_pqc() {
         // Unpinned: fetches and validates NIST_PQC public key via live GetPublicKey.
-        let signer = get_signer(None).await;
+        let Some(signer) = get_signer(None).await else {
+            return;
+        };
         let PqcPublicKey::MlDsa44(pk_bytes) = signer.pqc_public_key() else {
             panic!("expected ML-DSA-44 public key");
         };
@@ -73,7 +84,9 @@ mod tests {
             .expect("vector_core should accept live GCP KMS ML-DSA-44 signature");
 
         // Pinned: uses the fetched key directly without a startup GetPublicKey call.
-        let pinned = get_signer(Some(pk_bytes)).await;
+        let pinned = get_signer(Some(pk_bytes))
+            .await
+            .expect("key setting checked above");
         let digest2 = [0xCDu8; DIGEST_LEN];
         let signature2 = pinned
             .sign_pqc(&signed(&digest2))
