@@ -6,7 +6,7 @@ sdkv4 := "all,pqc_all,vector,sdk-v4,unsafe-debug"
 sdkv2_int := "all,pqc_all,sdk-v2,unsafe-debug,integration-tests"
 sdkv3_int := "all,pqc_all,sdk-v3,unsafe-debug,integration-tests"
 sdkv4_int := "all,pqc_all,vector,sdk-v4,unsafe-debug,integration-tests"
-integration_tests := "test_fireblocks_integration test_privy_integration test_turnkey_integration test_vault_integration test_aws_kms_integration test_aws_kms_pqc_integration test_gcp_kms_pqc_integration test_fordefi_integration"
+integration_tests := "test_fireblocks_integration test_privy_integration test_turnkey_integration test_vault_integration test_aws_kms_integration test_aws_kms_pqc_integration test_gcp_kms_integration test_gcp_kms_pqc_integration test_fordefi_integration"
 sdkv4_integration_tests := integration_tests + " test_vector_integration"
 
 # The Ledger backend's recipes live with its code. See the forwarders below.
