@@ -33,6 +33,17 @@ mod tests {
     use std::env;
     use std::str::FromStr;
 
+    /// Fordefi rewrites the blockhash, so concurrent CI legs sending the same
+    /// transfer can produce byte-identical transactions; vary the amount per run.
+    #[cfg(feature = "integration-tests")]
+    fn unique_lamports(base: u64) -> u64 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        base + u64::from(nanos % 1_000_000)
+    }
+
     /// Build the config for the given vault, sharing the access token and
     /// request-signing key from the environment. `chain` selects black box mode
     /// (`None`) vs native Solana mode (`Some`), and `push_mode` selects whether
@@ -274,7 +285,7 @@ mod tests {
             .and_then(|s| Pubkey::from_str(&s).ok())
             .unwrap_or(from);
 
-        let lamports: u64 = 100_000_000; // 0.1 SOL
+        let lamports = unique_lamports(100_000_000);
 
         let transfer_ix = Instruction {
             program_id: Pubkey::from_str("11111111111111111111111111111111").unwrap(),
@@ -335,7 +346,7 @@ mod tests {
             accounts: vec![AccountMeta::new(from, true), AccountMeta::new(from, false)],
             data: {
                 let mut data = vec![2, 0, 0, 0];
-                data.extend_from_slice(&1u64.to_le_bytes());
+                data.extend_from_slice(&unique_lamports(1).to_le_bytes());
                 data
             },
         };
