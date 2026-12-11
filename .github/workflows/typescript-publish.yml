@@ -28,6 +28,7 @@ on:
           - keychain
           - kit-plugin
           - pqc
+          - vector
       publish-to-npm:
         description: 'Publish to npm registry'
         required: true

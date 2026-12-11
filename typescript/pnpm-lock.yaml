@@ -658,6 +658,49 @@ importers:
         specifier: ^17.4.2
         version: 17.4.2
 
+  packages/vector:
+    dependencies:
+      '@noble/post-quantum':
+        specifier: 0.7.1
+        version: 0.7.1
+      '@solana/keychain-core':
+        specifier: workspace:*
+        version: link:../core
+      '@solana/keychain-pqc':
+        specifier: workspace:*
+        version: link:../pqc
+    devDependencies:
+      '@solana-program/system':
+        specifier: ^0.13.0
+        version: 0.13.0(@solana/kit@8.3.0(bufferutil@4.0.9)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)(utf-8-validate@5.0.10))
+      '@solana/addresses':
+        specifier: 8.3.0
+        version: 8.3.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)
+      '@solana/codecs-core':
+        specifier: 8.3.0
+        version: 8.3.0(typescript@5.9.3)
+      '@solana/instructions':
+        specifier: 8.3.0
+        version: 8.3.0(typescript@5.9.3)
+      '@solana/keychain-memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@solana/kit':
+        specifier: 8.3.0
+        version: 8.3.0(bufferutil@4.0.9)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)(utf-8-validate@5.0.10)
+      '@solana/signers':
+        specifier: 8.3.0
+        version: 8.3.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)
+      '@solana/transaction-messages':
+        specifier: 8.3.0
+        version: 8.3.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)
+      '@solana/transactions':
+        specifier: 8.3.0
+        version: 8.3.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)
+      dotenv:
+        specifier: ^17.4.2
+        version: 17.4.2
+
 packages:
 
   '@aws-crypto/sha256-browser@5.2.0':
