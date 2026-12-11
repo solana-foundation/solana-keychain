@@ -39,8 +39,8 @@ git show --stat 6461a18
   unaudited delta shows it. Covers `kotlin/` only.
 - **Post-quantum signers**: not audited, experimental, for testing only. Not a
   `SolanaSigner` backend. Added after the audited-through commit, so the
-  unaudited delta shows them. Covers `rust/src/pqc` (opt-in `memory_pqc`
-  feature) and `typescript/packages/pqc` (`@solana/keychain-pqc`).
+  unaudited delta shows them. Covers `rust/src/pqc` (opt-in `memory_pqc`,
+  `aws_kms_pqc` and `gcp_kms_pqc` features) and `typescript/packages/pqc` (`@solana/keychain-pqc`).
 
 ## Previous Audits
 

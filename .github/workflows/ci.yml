@@ -25,7 +25,6 @@ jobs:
       rust_v4_features: ${{ steps.resolve.outputs.rust_v4_features }}
       rust_integration_test_count: ${{ steps.resolve.outputs.rust_integration_test_count }}
       rust_ci_features: ${{ steps.resolve.outputs.rust_ci_features }}
-      rust_lint_features: ${{ steps.resolve.outputs.rust_lint_features }}
     steps:
       - name: Resolve enabled signers from repository variables
         id: resolve
@@ -47,6 +46,8 @@ jobs:
           CI_SIGNER_UTILA_ENABLED: ${{ vars.CI_SIGNER_UTILA_ENABLED || 'true' }}
           CI_SIGNER_LEDGER_ENABLED: ${{ vars.CI_SIGNER_LEDGER_ENABLED || 'true' }}
           CI_SIGNER_MEMORY_PQC_ENABLED: ${{ vars.CI_SIGNER_MEMORY_PQC_ENABLED || 'true' }}
+          CI_SIGNER_AWS_KMS_PQC_ENABLED: ${{ vars.CI_SIGNER_AWS_KMS_PQC_ENABLED || 'true' }}
+          CI_SIGNER_GCP_KMS_PQC_ENABLED: ${{ vars.CI_SIGNER_GCP_KMS_PQC_ENABLED || 'true' }}
           CI_SIGNER_VECTOR_ENABLED: ${{ vars.CI_SIGNER_VECTOR_ENABLED || 'true' }}
         with:
           script: |
@@ -77,6 +78,8 @@ jobs:
               utila: parseVar('CI_SIGNER_UTILA_ENABLED'),
               ledger: parseVar('CI_SIGNER_LEDGER_ENABLED'),
               memory_pqc: parseVar('CI_SIGNER_MEMORY_PQC_ENABLED'),
+              aws_kms_pqc: parseVar('CI_SIGNER_AWS_KMS_PQC_ENABLED'),
+              gcp_kms_pqc: parseVar('CI_SIGNER_GCP_KMS_PQC_ENABLED'),
               vector: parseVar('CI_SIGNER_VECTOR_ENABLED'),
             };
 
@@ -102,7 +105,9 @@ jobs:
             if (rustEnabledBackends.length === rustUnitOrder.length) {
               rustUnitBackends.push('all');
             }
-            const rustPqcBackends = ['memory_pqc'].filter((backend) => enabled[backend]);
+            const rustPqcBackends = ['memory_pqc', 'aws_kms_pqc', 'gcp_kms_pqc'].filter(
+              (backend) => enabled[backend]
+            );
             rustUnitBackends.push(...rustPqcBackends);
             if (enabled.vector) {
               rustUnitBackends.push('vector,memory_pqc');
@@ -114,7 +119,9 @@ jobs:
               ['fireblocks', 'test_fireblocks_integration'],
               ['fordefi', 'test_fordefi_integration'],
               ['aws_kms', 'test_aws_kms_integration'],
+              ['aws_kms_pqc', 'test_aws_kms_pqc_integration'],
               ['gcp_kms', 'test_gcp_kms_integration'],
+              ['gcp_kms_pqc', 'test_gcp_kms_pqc_integration'],
               ['para', 'test_para_integration'],
               ['cdp', 'test_cdp_integration'],
               ['dfns', 'test_dfns_integration'],
@@ -133,8 +140,7 @@ jobs:
             core.setOutput('rust_unit_backend_count', String(rustUnitBackends.length));
             core.setOutput('rust_integration_tests_json', JSON.stringify(rustIntegrationTests));
             core.setOutput('rust_integration_test_count', String(rustIntegrationTests.length));
-            core.setOutput('rust_ci_features', rustEnabledBackends.join(','));
-            core.setOutput('rust_lint_features', [...rustEnabledBackends, ...rustPqcBackends].join(','));
+            core.setOutput('rust_ci_features', [...rustEnabledBackends, ...rustPqcBackends].join(','));
             core.setOutput('rust_v4_features', enabled.vector ? ',vector,memory,memory_pqc' : '');
 
   rust-test:
@@ -217,16 +223,16 @@ jobs:
           doppler-config: ${{ vars.DOPPLER_CONFIG_CI || 'stg_github' }}
           inject-env-vars: true
       - name: Setup GCP credentials
-        if: matrix.test == 'test_gcp_kms_integration'
+        if: matrix.test == 'test_gcp_kms_integration' || matrix.test == 'test_gcp_kms_pqc_integration'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           credentials_json: ${{ steps.doppler.outputs.GCP_SERVICE_ACCOUNT_KEY }}
       - name: Configure AWS credentials
-        if: matrix.test == 'test_aws_kms_integration'
+        if: matrix.test == 'test_aws_kms_integration' || matrix.test == 'test_aws_kms_pqc_integration'
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c # v6.2.4
         with:
           role-to-assume: ${{ steps.doppler.outputs.AWS_ROLE_ARN }}
-          aws-region: ${{ steps.doppler.outputs.AWS_KMS_REGION }}
+          aws-region: ${{ matrix.test == 'test_aws_kms_pqc_integration' && steps.doppler.outputs.AWS_KMS_PQC_REGION || steps.doppler.outputs.AWS_KMS_REGION }}
       - name: Run ${{ matrix.test }} with SDK ${{ matrix.sdk_version }}
         env:
           SOLANA_RPC_URL: https://api.devnet.solana.com
@@ -273,8 +279,8 @@ jobs:
           shared-key: rust-lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy SDK v2
-        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_lint_features }},sdk-v2,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v2,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v3
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_lint_features }},sdk-v3,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v3,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v4
-        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_lint_features }}${{ needs.resolve-signers.outputs.rust_v4_features }},sdk-v4,unsafe-debug,integration-tests -- -D warnings
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }}${{ needs.resolve-signers.outputs.rust_v4_features }},sdk-v4,unsafe-debug,integration-tests -- -D warnings

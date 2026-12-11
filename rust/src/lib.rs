@@ -21,6 +21,10 @@
 //! - `openfort`: Openfort backend wallet integration
 //! - `utila`: Utila MPC wallet integration
 //! - `fordefi`: Fordefi MPC custody integration
+//! - `memory_pqc`: experimental in-memory ML-DSA-44 and Falcon-512 signers (not in `all`)
+//! - `aws_kms_pqc`: experimental AWS KMS ML-DSA-44 signer (not in `all`)
+//! - `gcp_kms_pqc`: experimental GCP Cloud KMS ML-DSA-44 signer (not in `all`)
+//! - `pqc_all`: enable all experimental post-quantum signer backends
 //! - `vector`: experimental Vector account signer over a post-quantum key (sdk-v4 only, not in `all`)
 //! - `all`: Enable all signer backends
 //!
@@ -137,8 +141,12 @@ pub use ledger::{
 pub use openfort::{OpenfortSigner, OpenfortSignerConfig};
 #[cfg(feature = "para")]
 pub use para::{ParaSigner, ParaSignerConfig};
+#[cfg(feature = "aws_kms_pqc")]
+pub use pqc::{AwsKmsPqcSigner, AwsKmsPqcSignerConfig};
 #[cfg(feature = "memory_pqc")]
 pub use pqc::{Falcon512Signer, MemoryPqcSigner, MlDsa44Signer};
+#[cfg(feature = "gcp_kms_pqc")]
+pub use pqc::{GcpKmsPqcSigner, GcpKmsPqcSignerConfig};
 #[cfg(feature = "_pqc")]
 pub use pqc::{PqcPublicKey, PqcScheme, PqcSignature};
 #[cfg(feature = "_pqc")]
@@ -167,11 +175,10 @@ pub use vector::{VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConf
     feature = "utila",
     feature = "fordefi",
     feature = "ledger",
-    feature = "memory_pqc",
     feature = "_pqc"
 )))]
 compile_error!(
-    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, memory_pqc, or vector"
+    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, memory_pqc, aws_kms_pqc, gcp_kms_pqc, or vector"
 );
 
 #[cfg(all(feature = "vector", any(feature = "sdk-v2", feature = "sdk-v3")))]
