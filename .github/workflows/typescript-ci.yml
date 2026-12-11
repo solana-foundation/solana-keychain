@@ -42,6 +42,7 @@ jobs:
           CI_SIGNER_OPENFORT_ENABLED: ${{ vars.CI_SIGNER_OPENFORT_ENABLED || 'true' }}
           CI_SIGNER_UTILA_ENABLED: ${{ vars.CI_SIGNER_UTILA_ENABLED || 'true' }}
           CI_SIGNER_MEMORY_PQC_ENABLED: ${{ vars.CI_SIGNER_MEMORY_PQC_ENABLED || 'true' }}
+          CI_SIGNER_VECTOR_ENABLED: ${{ vars.CI_SIGNER_VECTOR_ENABLED || 'true' }}
         with:
           script: |
             const parseVar = (name) => {
@@ -70,6 +71,7 @@ jobs:
               openfort: parseVar('CI_SIGNER_OPENFORT_ENABLED'),
               utila: parseVar('CI_SIGNER_UTILA_ENABLED'),
               memory_pqc: parseVar('CI_SIGNER_MEMORY_PQC_ENABLED'),
+              vector: parseVar('CI_SIGNER_VECTOR_ENABLED'),
             };
 
             const packageBySigner = {
@@ -88,6 +90,7 @@ jobs:
               openfort: 'openfort',
               utila: 'utila',
               memory_pqc: 'pqc',
+              vector: 'vector',
             };
 
             const unitSignerOrder = [
@@ -125,13 +128,16 @@ jobs:
             const unitPackages = unitSignerOrder
               .filter((signer) => enabled[signer])
               .map((signer) => packageBySigner[signer]);
-            const pqcPackages = ['memory_pqc']
+            const pqcPackages = ['memory_pqc', 'vector']
               .filter((signer) => enabled[signer])
               .map((signer) => packageBySigner[signer]);
             unitPackages.push(...pqcPackages);
             const integrationPackages = integrationSignerOrder
               .filter((signer) => enabled[signer])
               .map((signer) => packageBySigner[signer]);
+            if (enabled.vector) {
+              integrationPackages.push(packageBySigner.vector);
+            }
 
             core.setOutput('ts_unit_packages_json', JSON.stringify(unitPackages));
             core.setOutput('ts_unit_package_count', String(unitPackages.length));

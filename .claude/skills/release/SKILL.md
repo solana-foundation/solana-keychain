@@ -109,7 +109,7 @@ cd ..
 
 `pnpm-lock.yaml` needs no update: internal dependencies use `workspace:*`.
 
-The experimental `@solana/keychain-pqc` is bumped with the rest but is not in the publish workflow's `all` set: it is published only on request, as its own `package=pqc` run.
+The experimental `@solana/keychain-pqc` and `@solana/keychain-vector` are bumped with the rest but are not in the publish workflow's `all` set: each is published only on request, as its own `package=pqc` or `package=vector` run. `@solana/keychain-vector` depends on `@solana/keychain-pqc`, so publish pqc first.
 
 Then run `just ts-treeshake` if exports changed since the last release.
 
