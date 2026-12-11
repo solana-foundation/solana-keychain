@@ -4,11 +4,7 @@
 
 `PqcSigner` is independent of `SolanaSigner`: it signs `message` exactly as given. Domain framing, such as Vector's `"vector:" || digest`, is the caller's job.
 
-Enable one of the opt-in features (`memory_pqc`, `aws_kms_pqc`, `gcp_kms_pqc`), or `pqc_all` for all of them.
-
-## In-memory (`memory_pqc`)
-
-`MemoryPqcSigner` takes the scheme at construction:
+Enable the `memory_pqc` feature. `MemoryPqcSigner` takes the scheme at construction:
 
 ```rust
 use solana_keychain::{MemoryPqcSigner, PqcScheme, PqcSigner};
@@ -23,19 +19,6 @@ let signature = signer.sign_pqc(message).await?;
 | `Falcon512` | `Falcon512Signer` | `fn-dsa` 0.3.0 | 666 bytes   | 897 bytes   | 1,281 bytes     |
 
 Constructors: `generate(scheme)` (returns the 32-byte seed once, for the caller to store), `from_seed(scheme, seed)`, or `from_bytes(scheme, bytes)` (a 32-byte seed or the full secret key). The per-scheme signers are also public with the same constructors minus the scheme.
-
-## KMS-backed ML-DSA-44 (`aws_kms_pqc`, `gcp_kms_pqc`)
-
-Both KMS signers implement `PqcSigner` for ML-DSA-44 keys only, sign raw messages with an empty FIPS 204 context, and locally verify every returned 2,420-byte signature with `fips204` before returning (a mismatch fails with `SignerError::SigningFailed`).
-
-| Feature       | Signer            | Config                  | Key algorithm / spec                | Raw message limit |
-| ------------- | ----------------- | ----------------------- | ----------------------------------- | ----------------- |
-| `aws_kms_pqc` | `AwsKmsPqcSigner` | `AwsKmsPqcSignerConfig` | `ML_DSA_44` / `ML_DSA_SHAKE_256`    | 4,096 bytes       |
-| `gcp_kms_pqc` | `GcpKmsPqcSigner` | `GcpKmsPqcSignerConfig` | `PQ_SIGN_ML_DSA_44`                 | 65,536 bytes      |
-
-- **Public key provisioning**: `from_config` (and `from_client`) accepts an optional pinned `public_key: Option<[u8; 1312]>`. When `None`, the signer fetches and validates the public key from KMS at startup (AWS `GetPublicKey` SubjectPublicKeyInfo DER with RFC 9881 OID `2.16.840.1.101.3.4.3.17`; GCP `GetPublicKey` with `PublicKeyFormat::NistPqc`). When `Some`, no network call is made on construction and every signature is verified against the pinned key. Sync `with_client` takes a pinned `[u8; 1312]`.
-- **Health check**: Both signers expose an inherent `pub async fn is_available(&self) -> bool` checking key metadata/algorithm and matching `GetPublicKey` output against the signer's public key.
-- **Pure ML-DSA only**: Messages exceeding the provider's raw message limit are rejected before calling KMS (`EXTERNAL_MU` is not supported).
 
 ## Caveats
 
