@@ -2,12 +2,13 @@ name: Rust CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/pqc-signers]
   pull_request:
-    branches: [main]
+    branches: [main, feat/pqc-signers]
     paths:
       - 'rust/**'
       - '.github/workflows/ci.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
