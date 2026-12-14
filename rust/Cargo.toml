@@ -96,6 +96,7 @@ aws_kms_pqc = [
     "dep:aws-sdk-kms",
     "dep:aws-config",
     "dep:aws-smithy-http-client",
+    "dep:sha3",
 ]
 gcp_kms_pqc = [
     "_pqc",
@@ -175,6 +176,7 @@ aws-config = { version = "1.1.7", optional = true, default-features = false, fea
 aws-smithy-http-client = { version = "1.1", optional = true, default-features = false, features = ["rustls-ring"] }
 jsonwebtoken = { version = "12", optional = true, features = ["rust_crypto"] }
 sha2 = { version = "0.10.9", optional = true, features = ["oid"] }
+sha3 = { version = "0.10.9", optional = true }
 uuid = { version = "1.23", optional = true, features = ["v4"] }
 # default-features off drops `default-rustls-provider` and, on google-cloud-auth,
 # `default-idtoken-backend`; both pull aws-lc-rs. src/gcp_kms installs ring as the

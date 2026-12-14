@@ -28,14 +28,14 @@ Constructors: `generate(scheme)` (returns the 32-byte seed once, for the caller 
 
 Both KMS signers implement `PqcSigner` for ML-DSA-44 keys only, sign raw messages with an empty FIPS 204 context, and locally verify every returned 2,420-byte signature with `fips204` before returning (a mismatch fails with `SignerError::SigningFailed`).
 
-| Feature       | Signer            | Config                  | Key algorithm / spec                | Raw message limit |
-| ------------- | ----------------- | ----------------------- | ----------------------------------- | ----------------- |
-| `aws_kms_pqc` | `AwsKmsPqcSigner` | `AwsKmsPqcSignerConfig` | `ML_DSA_44` / `ML_DSA_SHAKE_256`    | 4,096 bytes       |
-| `gcp_kms_pqc` | `GcpKmsPqcSigner` | `GcpKmsPqcSignerConfig` | `PQ_SIGN_ML_DSA_44`                 | 65,536 bytes      |
+| Feature       | Signer            | Config                  | Key algorithm / spec                | Raw message limit                   |
+| ------------- | ----------------- | ----------------------- | ----------------------------------- | ----------------------------------- |
+| `aws_kms_pqc` | `AwsKmsPqcSigner` | `AwsKmsPqcSignerConfig` | `ML_DSA_44` / `ML_DSA_SHAKE_256`    | 4,096 bytes (longer: `EXTERNAL_MU`) |
+| `gcp_kms_pqc` | `GcpKmsPqcSigner` | `GcpKmsPqcSignerConfig` | `PQ_SIGN_ML_DSA_44`                 | 65,536 bytes                        |
 
 - **Public key provisioning**: `from_config` (and `from_client`) accepts an optional pinned `public_key: Option<[u8; 1312]>`. When `None`, the signer fetches and validates the public key from KMS at startup (AWS `GetPublicKey` SubjectPublicKeyInfo DER with RFC 9881 OID `2.16.840.1.101.3.4.3.17`; GCP `GetPublicKey` with `PublicKeyFormat::NistPqc`). When `Some`, no network call is made on construction and every signature is verified against the pinned key. Sync `with_client` takes a pinned `[u8; 1312]`.
 - **Health check**: Both signers expose an inherent `pub async fn is_available(&self) -> bool` checking key metadata/algorithm and matching `GetPublicKey` output against the signer's public key.
-- **Pure ML-DSA only**: Messages exceeding the provider's raw message limit are rejected before calling KMS (`EXTERNAL_MU` is not supported).
+- **Pure ML-DSA only**: AWS signs messages over 4,096 bytes by sending a locally computed FIPS 204 mu with `EXTERNAL_MU`; the signature is still verified over the full message. GCP rejects messages over 65,536 bytes before calling KMS.
 
 ## Caveats
 

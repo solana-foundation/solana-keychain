@@ -10,6 +10,10 @@ use aws_sdk_kms::{
     Client as KmsClient,
 };
 use fips204::ml_dsa_44::PublicKey;
+use sha3::{
+    digest::{ExtendableOutput, Update},
+    Shake256,
+};
 
 use super::{
     parse_mldsa44_public_key, verify_mldsa44_signature, PqcPublicKey, PqcSignature,
@@ -61,8 +65,8 @@ pub struct AwsKmsPqcSignerConfig {
 
 /// AWS KMS-backed [`PqcSigner`] for ML-DSA-44 keys (`ML_DSA_44` / `ML_DSA_SHAKE_256`).
 ///
-/// Signs raw messages up to 4,096 bytes with an empty FIPS 204 context and
-/// locally verifies every returned signature with `fips204` before returning.
+/// Signs raw messages up to 4,096 bytes, and longer ones as `EXTERNAL_MU`, with an empty FIPS 204
+/// context and locally verifies every returned signature with `fips204` before returning.
 #[derive(Clone)]
 pub struct AwsKmsPqcSigner {
     client: KmsClient,
@@ -234,19 +238,20 @@ impl PqcSigner for AwsKmsPqcSigner {
     }
 
     async fn sign_pqc(&self, message: &[u8]) -> Result<PqcSignature, SignerError> {
-        if message.len() > AWS_KMS_MAX_RAW_MESSAGE_LEN {
-            return Err(SignerError::SigningFailed(format!(
-                "Message exceeds AWS KMS RAW ML-DSA-44 limit of {AWS_KMS_MAX_RAW_MESSAGE_LEN} bytes (got {})",
-                message.len()
-            )));
-        }
+        let mu;
+        let (kms_message, message_type) = if message.len() <= AWS_KMS_MAX_RAW_MESSAGE_LEN {
+            (message, MessageType::Raw)
+        } else {
+            mu = external_mu(&self.public_key, message);
+            (&mu[..], MessageType::ExternalMu)
+        };
 
         let response = self
             .client
             .sign()
             .key_id(&self.key_id)
-            .message(Blob::new(message))
-            .message_type(MessageType::Raw)
+            .message(Blob::new(kms_message))
+            .message_type(message_type)
             .signing_algorithm(SigningAlgorithmSpec::MlDsaShake256)
             .send()
             .await
@@ -263,6 +268,19 @@ impl PqcSigner for AwsKmsPqcSigner {
 
         verify_mldsa44_signature(&self.verifying_key, message, signature_blob.as_ref())
     }
+}
+
+/// FIPS 204 §6.2 external mu (Algorithm 7) with an empty context.
+fn external_mu(public_key: &[u8; MLDSA44_PUBLIC_KEY_LEN], message: &[u8]) -> [u8; 64] {
+    let mut tr = [0u8; 64];
+    Shake256::digest_xof(public_key, &mut tr);
+    let mut mu = [0u8; 64];
+    Shake256::default()
+        .chain(tr)
+        .chain([0, 0])
+        .chain(message)
+        .finalize_xof_into(&mut mu);
+    mu
 }
 
 #[cfg(test)]
@@ -452,62 +470,89 @@ mod tests {
     async fn sign_pqc_rejects_mismatched_invalid_or_missing_signature() {
         let (pk, _) = test_keypair(&SEED);
         let (_, other_sk) = test_keypair(&OTHER_SEED);
-        let message = b"test message";
-        let wrong_sig = other_sk.try_sign(message, &[]).expect("fips204 sign");
 
-        for body in [
-            json!({
-                "KeyId": TEST_KEY_ID,
-                "Signature": STANDARD.encode(wrong_sig),
-                "SigningAlgorithm": "ML_DSA_SHAKE_256"
-            }),
-            json!({
-                "KeyId": TEST_KEY_ID,
-                "Signature": STANDARD.encode(vec![0u8; 64]),
-                "SigningAlgorithm": "ML_DSA_SHAKE_256"
-            }),
-            json!({
-                "KeyId": TEST_KEY_ID,
-                "SigningAlgorithm": "ML_DSA_SHAKE_256"
-            }),
+        for message in [
+            b"test message".to_vec(),
+            vec![0u8; AWS_KMS_MAX_RAW_MESSAGE_LEN + 1],
         ] {
+            let wrong_sig = other_sk.try_sign(&message, &[]).expect("fips204 sign");
+
+            for body in [
+                json!({
+                    "KeyId": TEST_KEY_ID,
+                    "Signature": STANDARD.encode(wrong_sig),
+                    "SigningAlgorithm": "ML_DSA_SHAKE_256"
+                }),
+                json!({
+                    "KeyId": TEST_KEY_ID,
+                    "Signature": STANDARD.encode(vec![0u8; 64]),
+                    "SigningAlgorithm": "ML_DSA_SHAKE_256"
+                }),
+                json!({
+                    "KeyId": TEST_KEY_ID,
+                    "SigningAlgorithm": "ML_DSA_SHAKE_256"
+                }),
+            ] {
+                let mock_server = MockServer::start().await;
+                Mock::given(header("x-amz-target", "TrentService.Sign"))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                    .expect(1)
+                    .mount(&mock_server)
+                    .await;
+
+                let client = create_test_client(&mock_server.uri());
+                let signer =
+                    AwsKmsPqcSigner::with_client(client, TEST_KEY_ID.to_string(), pk).unwrap();
+                let err = signer.sign_pqc(&message).await.unwrap_err();
+                assert!(matches!(err, SignerError::SigningFailed(_)));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn sign_pqc_uses_raw_up_to_limit_and_external_mu_above() {
+        let (pk, sk) = test_keypair(&SEED);
+        let at_limit = vec![1u8; AWS_KMS_MAX_RAW_MESSAGE_LEN];
+        let over_limit = vec![2u8; AWS_KMS_MAX_RAW_MESSAGE_LEN + 1];
+
+        let mut tr = [0u8; 64];
+        let mut hasher = Shake256::default();
+        hasher.update(&pk);
+        hasher.finalize_xof_into(&mut tr);
+        let mut hasher = Shake256::default();
+        hasher.update(&tr);
+        hasher.update(&[0x00, 0x00]);
+        hasher.update(&over_limit);
+        let mut mu = [0u8; 64];
+        hasher.finalize_xof_into(&mut mu);
+
+        for (message, sent, message_type) in [
+            (&at_limit, at_limit.clone(), "RAW"),
+            (&over_limit, mu.to_vec(), "EXTERNAL_MU"),
+        ] {
+            let sig = sk.try_sign(message, &[]).expect("fips204 sign");
             let mock_server = MockServer::start().await;
             Mock::given(header("x-amz-target", "TrentService.Sign"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .and(body_json(json!({
+                    "KeyId": TEST_KEY_ID,
+                    "Message": STANDARD.encode(sent),
+                    "MessageType": message_type,
+                    "SigningAlgorithm": "ML_DSA_SHAKE_256"
+                })))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "KeyId": TEST_KEY_ID,
+                    "Signature": STANDARD.encode(sig),
+                    "SigningAlgorithm": "ML_DSA_SHAKE_256"
+                })))
                 .expect(1)
                 .mount(&mock_server)
                 .await;
 
             let client = create_test_client(&mock_server.uri());
             let signer = AwsKmsPqcSigner::with_client(client, TEST_KEY_ID.to_string(), pk).unwrap();
-            let err = signer.sign_pqc(message).await.unwrap_err();
-            assert!(matches!(err, SignerError::SigningFailed(_)));
+            let signature = signer.sign_pqc(message).await.expect("sign_pqc");
+            assert_eq!(signature, PqcSignature::MlDsa44(sig));
         }
-    }
-
-    #[tokio::test]
-    async fn sign_pqc_rejects_only_messages_over_limit_before_calling_kms() {
-        let mock_server = MockServer::start().await;
-        let (pk, _) = test_keypair(&SEED);
-
-        Mock::given(any())
-            .respond_with(ResponseTemplate::new(400))
-            .expect(1)
-            .mount(&mock_server)
-            .await;
-
-        let client = create_test_client(&mock_server.uri());
-        let signer = AwsKmsPqcSigner::with_client(client, TEST_KEY_ID.to_string(), pk).unwrap();
-        let at_limit = signer
-            .sign_pqc(&vec![0u8; AWS_KMS_MAX_RAW_MESSAGE_LEN])
-            .await
-            .unwrap_err();
-        assert!(matches!(at_limit, SignerError::RemoteApiError { .. }));
-        let over_limit = signer
-            .sign_pqc(&vec![0u8; AWS_KMS_MAX_RAW_MESSAGE_LEN + 1])
-            .await
-            .unwrap_err();
-        assert!(matches!(over_limit, SignerError::SigningFailed(_)));
     }
 
     #[tokio::test]

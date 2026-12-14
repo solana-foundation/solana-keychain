@@ -15,6 +15,8 @@ mod tests {
     use std::env;
 
     use dotenvy::dotenv;
+    use fips204::ml_dsa_44::PublicKey;
+    use fips204::traits::{SerDes, Verifier};
     use vector_core::{signed, verify_signature, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
 
     use super::*;
@@ -95,5 +97,20 @@ mod tests {
             .expect("Failed to sign with pinned AWS KMS PQC signer");
         verify_signature(&MLDSA44, &pk_bytes, &digest2, signature2.as_bytes())
             .expect("vector_core should accept pinned AWS KMS ML-DSA-44 signature");
+
+        let long_message = vec![0x5Au8; 8192];
+        let PqcSignature::MlDsa44(long_sig) = pinned
+            .sign_pqc(&long_message)
+            .await
+            .expect("Failed to sign 8,192-byte message with AWS KMS PQC signer")
+        else {
+            panic!("expected ML-DSA-44 signature");
+        };
+        assert!(
+            PublicKey::try_from_bytes(pk_bytes)
+                .expect("valid ML-DSA-44 public key")
+                .verify(&long_message, &long_sig, &[]),
+            "fips204 should accept live AWS KMS EXTERNAL_MU signature"
+        );
     }
 }
