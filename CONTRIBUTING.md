@@ -19,7 +19,7 @@ Parts of this codebase are covered by a third-party audit. Audit status, the aud
 
 ## Development setup
 
-Use `just`. The recipes encode flags that are easy to get wrong by hand: `just rust-test` runs the `sdk-v2`, `sdk-v3`, and `sdk-v4` matrices, whereas `cargo test --all-features` fails outright because the SDK features are mutually exclusive.
+Use `just`. The recipes encode flags that are easy to get wrong by hand: `just rust-test` runs the `sdk-v3`, `sdk-v4`, and `sdk-v5` matrices, whereas `cargo test --all-features` fails outright because the SDK features are mutually exclusive.
 
 ```sh
 just build              # all four languages

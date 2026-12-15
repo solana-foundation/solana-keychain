@@ -251,7 +251,7 @@ Update `Cargo.toml` to add your signer as an optional feature:
 
 ```toml
 [features]
-default = ["memory", "sdk-v2"]
+default = ["memory", "sdk-v4"]
 memory = []
 vault = ["dep:reqwest", "_remote"]
 privy = ["dep:reqwest", "dep:p256", "_remote"]

@@ -86,14 +86,14 @@ pub(crate) fn unconfirmed_unless_rejected(
 
 #[cfg(feature = "fireblocks")]
 pub(crate) fn is_v1_message(transaction: &VersionedTransaction) -> bool {
-    #[cfg(feature = "sdk-v4")]
+    #[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
     {
         matches!(
             transaction.message,
             crate::sdk_adapter::VersionedMessage::V1(_)
         )
     }
-    #[cfg(not(feature = "sdk-v4"))]
+    #[cfg(not(any(feature = "sdk-v4", feature = "sdk-v5")))]
     {
         let _ = transaction;
         false
@@ -101,7 +101,7 @@ pub(crate) fn is_v1_message(transaction: &VersionedTransaction) -> bool {
 }
 
 /// Serialize a transaction to canonical wire bytes.
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 pub(crate) fn serialize_wire_transaction(
     transaction: &VersionedTransaction,
 ) -> Result<Vec<u8>, SignerError> {
@@ -110,7 +110,7 @@ pub(crate) fn serialize_wire_transaction(
     })
 }
 
-#[cfg(not(feature = "sdk-v4"))]
+#[cfg(not(any(feature = "sdk-v4", feature = "sdk-v5")))]
 pub(crate) fn serialize_wire_transaction(
     transaction: &VersionedTransaction,
 ) -> Result<Vec<u8>, SignerError> {
@@ -120,7 +120,7 @@ pub(crate) fn serialize_wire_transaction(
 }
 
 /// Deserialize canonical wire bytes.
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 pub(crate) fn deserialize_wire_transaction(
     bytes: &[u8],
 ) -> Result<VersionedTransaction, SignerError> {
@@ -129,7 +129,7 @@ pub(crate) fn deserialize_wire_transaction(
     })
 }
 
-#[cfg(not(feature = "sdk-v4"))]
+#[cfg(not(any(feature = "sdk-v4", feature = "sdk-v5")))]
 pub(crate) fn deserialize_wire_transaction(
     bytes: &[u8],
 ) -> Result<VersionedTransaction, SignerError> {

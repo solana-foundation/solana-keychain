@@ -41,9 +41,9 @@
 //! mid-prompt. A signer opened with `None` resolves to the sole attached
 //! Ledger's host path and shares the session a named signer holds on it.
 //!
-//! Works under any of `sdk-v2`/`sdk-v3`/`sdk-v4`. The backend needs
+//! Works under any of `sdk-v3`/`sdk-v4`/`sdk-v5`. The backend needs
 //! `solana-remote-wallet` 4.x — the first line carrying the Nano Gen5 product
-//! IDs — whose solana-* crates do not match the ones `sdk-v2`/`sdk-v3` select.
+//! IDs — whose solana-* crates need not match the ones the selected SDK uses.
 //! That costs nothing here: pubkeys and signatures cross to the selected SDK as
 //! raw bytes (see [`signature_bytes`]), so the two majors coexist in the
 //! dependency graph and no type is ever required to unify.
@@ -1717,7 +1717,7 @@ fn session_action(error: &SignerError) -> SessionAction {
 /// no cross-version type unification required).
 ///
 /// Taken as `impl AsRef<[u8]>` rather than naming `solana_signature::Signature`:
-/// under `sdk-v4` the `solana-signature` crate is bundled inside `solana-sdk`
+/// under `sdk-v4` and `sdk-v5` the `solana-signature` crate is bundled inside `solana-sdk`
 /// and is not a direct dependency to name.
 fn signature_bytes(sig: impl AsRef<[u8]>) -> Result<[u8; 64], SignerError> {
     let raw = sig.as_ref();

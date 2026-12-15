@@ -64,9 +64,9 @@ The Solana SDK line is selected by a mutually-exclusive feature (exactly one is 
 
 | Feature | Solana SDK | Notes |
 | --- | --- | --- |
-| `sdk-v2` | `solana-sdk` 2.x | Default |
 | `sdk-v3` | `solana-sdk` 3.x | |
-| `sdk-v4` | `solana-sdk` 4.x | |
+| `sdk-v4` | `solana-sdk` 4.x | Default |
+| `sdk-v5` | `solana-sdk` 5.x | |
 
 ```toml
 # Use the Solana 4.x SDK line with all backends
@@ -321,7 +321,7 @@ pub trait SolanaSigner: Send + Sync {
 }
 
 /// Signs the caller's transaction as given; the caller broadcasts the result.
-/// Accepts legacy, v0 and v1; v1 requires the `sdk-v4` feature.
+/// Accepts legacy, v0 and v1; v1 requires the `sdk-v4` or `sdk-v5` feature.
 #[async_trait]
 pub trait TransactionSigner: SolanaSigner {
     async fn sign_transaction(
@@ -630,7 +630,7 @@ loudly, it simply never enumerates, so the backend detects an attached
 Ledger-vendor device it could not enumerate and names the product id and the
 version requirement rather than reporting "no Ledger device found".
 
-Works under any of `sdk-v2`/`sdk-v3`/`sdk-v4`. The backend exchanges pubkeys and
+Works under any of `sdk-v3`/`sdk-v4`/`sdk-v5`. The backend exchanges pubkeys and
 signatures with the selected SDK as raw bytes, so `solana-remote-wallet`'s own
 solana-* crates resolve alongside the selected SDK's rather than having to match
 them.

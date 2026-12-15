@@ -818,7 +818,7 @@ async fn test_program_call_unresolved_poll_is_a_plain_failure() {
     }
 }
 
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 #[tokio::test]
 async fn test_program_call_rejects_a_v1_message_before_any_network_call() {
     let mock_server = MockServer::start().await;

@@ -24,9 +24,9 @@
 //! - `all`: Enable all signer backends
 //!
 //! ## SDK Version Selection
-//! - `sdk-v2` (default): Use Solana SDK v2.3.x
 //! - `sdk-v3`: Use Solana SDK v3.x
-//! - `sdk-v4`: Use Solana SDK v4.x
+//! - `sdk-v4` (default): Use Solana SDK v4.x
+//! - `sdk-v5`: Use Solana SDK v5.x
 //!
 //! **Note**: Only one SDK version can be enabled at a time.
 

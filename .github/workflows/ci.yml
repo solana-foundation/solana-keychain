@@ -130,7 +130,7 @@ jobs:
         working-directory: rust
     strategy:
       matrix:
-        sdk_version: [v2, v3, v4]
+        sdk_version: [v3, v4, v5]
         backend: ${{ fromJSON(needs.resolve-signers.outputs.rust_unit_backends_json) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,16 +154,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.backend == 'all' }}
       - name: Build and test with SDK ${{ matrix.sdk_version }}
         run: |
-          if [ "${{ matrix.sdk_version }}" = "v2" ]; then
-            cargo build --locked --features ${{ matrix.backend }},sdk-v2,unsafe-debug
-            cargo test --locked --features ${{ matrix.backend }},sdk-v2,unsafe-debug
-          elif [ "${{ matrix.sdk_version }}" = "v3" ]; then
-            cargo build --locked --no-default-features --features ${{ matrix.backend }},sdk-v3,unsafe-debug
-            cargo test --locked --no-default-features --features ${{ matrix.backend }},sdk-v3,unsafe-debug
-          else
-            cargo build --locked --no-default-features --features ${{ matrix.backend }},sdk-v4,unsafe-debug
-            cargo test --locked --no-default-features --features ${{ matrix.backend }},sdk-v4,unsafe-debug
-          fi
+          cargo build --locked --no-default-features --features ${{ matrix.backend }},sdk-${{ matrix.sdk_version }},unsafe-debug
+          cargo test --locked --no-default-features --features ${{ matrix.backend }},sdk-${{ matrix.sdk_version }},unsafe-debug
 
   rust-integration-test:
     needs: resolve-signers
@@ -177,7 +169,7 @@ jobs:
         working-directory: rust
     strategy:
       matrix:
-        sdk_version: [v2, v3, v4]
+        sdk_version: [v3, v4, v5]
         test: ${{ fromJSON(needs.resolve-signers.outputs.rust_integration_tests_json) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -222,13 +214,7 @@ jobs:
           SOLANA_RPC_URL: https://api.devnet.solana.com
         run: |
           ci_features="${{ needs.resolve-signers.outputs.rust_ci_features }}"
-          if [ "${{ matrix.sdk_version }}" = "v2" ]; then
-            cargo test --locked --no-default-features --features ${ci_features},sdk-v2,unsafe-debug,integration-tests tests::${{ matrix.test }}::
-          elif [ "${{ matrix.sdk_version }}" = "v3" ]; then
-            cargo test --locked --no-default-features --features ${ci_features},sdk-v3,unsafe-debug,integration-tests tests::${{ matrix.test }}::
-          else
-            cargo test --locked --no-default-features --features ${ci_features},sdk-v4,unsafe-debug,integration-tests tests::${{ matrix.test }}::
-          fi
+          cargo test --locked --no-default-features --features ${ci_features},sdk-${{ matrix.sdk_version }},unsafe-debug,integration-tests tests::${{ matrix.test }}::
 
   rust-format:
     runs-on: ubuntu-latest
@@ -270,9 +256,9 @@ jobs:
           workspaces: rust
           shared-key: rust-lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Clippy SDK v2
-        run: cargo clippy --locked --all-targets --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v2,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v3
         run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v3,unsafe-debug,integration-tests -- -D warnings
       - name: Clippy SDK v4
         run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v4,unsafe-debug,integration-tests -- -D warnings
+      - name: Clippy SDK v5
+        run: cargo clippy --locked --all-targets --no-default-features --features ${{ needs.resolve-signers.outputs.rust_ci_features }},sdk-v5,unsafe-debug,integration-tests -- -D warnings
