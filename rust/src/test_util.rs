@@ -1,11 +1,11 @@
 use std::str::FromStr;
 
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
+use crate::sdk_adapter::v1::{Message as V1Message, TransactionConfig};
 use crate::sdk_adapter::{
     v0, AccountMeta, Hash, Instruction, Message, MessageAddressTableLookup, Pubkey, Signature,
     Transaction, VersionedMessage, VersionedTransaction,
 };
-#[cfg(feature = "sdk-v4")]
-use solana_sdk_v4::message::v1::{Message as V1Message, TransactionConfig};
 
 fn create_transfer_instruction(from: &Pubkey, to: &Pubkey, lamports: u64) -> Instruction {
     Instruction {
@@ -58,7 +58,7 @@ pub fn add_required_signer(transaction: &mut VersionedTransaction, pubkey: Pubke
     message.header.num_required_signatures = 2;
 }
 
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 pub fn create_test_v1_transaction(from: &Pubkey) -> VersionedTransaction {
     let to = Pubkey::new_unique();
     let instruction = create_transfer_instruction(from, &to, 1_000_000);

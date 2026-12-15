@@ -74,7 +74,7 @@ pub trait TransactionSigner: SolanaSigner {
     ///
     /// * `tx` - The transaction to sign (will be modified in place). Legacy, v0
     ///   and v1 are accepted; convert a legacy `Transaction` with `.into()`.
-    ///   v1 requires `sdk-v4`.
+    ///   v1 requires `sdk-v4` or `sdk-v5`.
     ///
     /// # Returns
     ///

@@ -1,9 +1,9 @@
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 use super::*;
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 use crate::test_util::{create_test_transaction, create_test_v1_transaction};
 
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 #[test]
 fn wincode_matches_bincode_for_a_legacy_transaction() {
     let transaction = create_test_transaction(&Pubkey::new_unique());
@@ -14,7 +14,7 @@ fn wincode_matches_bincode_for_a_legacy_transaction() {
     assert_eq!(wire, bincode_wire);
 }
 
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 #[test]
 fn v1_envelope_places_the_message_first_and_signatures_last() {
     let transaction = create_test_v1_transaction(&Pubkey::new_unique());
@@ -28,7 +28,7 @@ fn v1_envelope_places_the_message_first_and_signatures_last() {
     assert_ne!(wire, bincode::serialize(&transaction).expect("bincode"));
 }
 
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 #[test]
 fn v1_wire_transaction_round_trips() {
     let transaction = create_test_v1_transaction(&Pubkey::new_unique());
