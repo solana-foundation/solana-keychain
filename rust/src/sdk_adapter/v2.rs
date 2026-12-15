@@ -17,8 +17,7 @@ pub use solana_sdk::transaction::VersionedTransaction;
 
 /// Parse a keypair from bytes (v2 adapter)
 pub fn keypair_from_bytes(bytes: &[u8]) -> Result<Keypair, String> {
-    #[allow(deprecated)]
-    Keypair::from_bytes(bytes).map_err(|e| e.to_string())
+    Keypair::try_from(bytes).map_err(|e| e.to_string())
 }
 
 /// Get the public key from a keypair (v2 adapter)

@@ -64,7 +64,7 @@ The Solana SDK line is selected by a mutually-exclusive feature (exactly one is 
 
 | Feature | Solana SDK | Notes |
 | --- | --- | --- |
-| `sdk-v2` | `solana-sdk` 2.x | Default |
+| `sdk-v2` | `solana-sdk` 5.x | Default |
 | `sdk-v3` | `solana-sdk` 3.x | |
 | `sdk-v4` | `solana-sdk` 4.x | |
 
