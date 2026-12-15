@@ -32,6 +32,7 @@ from solana_keychain.core.http import (
 )
 from solana_keychain.core.poll import poll_attempts
 from solana_keychain.core.signature_util import (
+    decode_base64_canonical,
     extract_and_verify_rewritten_transaction,
     verify_returned_signature,
 )
@@ -276,7 +277,7 @@ class _FordefiSignerBase(SolanaSigner):
                 "Transaction signed but no signatures in response",
             )
         try:
-            signature_bytes = base64.b64decode(data, validate=True)
+            signature_bytes = decode_base64_canonical(data)
         except Exception:
             raise SignerError(
                 SignerErrorCode.SERIALIZATION_ERROR, "Failed to decode signature base64"

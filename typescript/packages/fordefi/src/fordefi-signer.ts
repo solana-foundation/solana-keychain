@@ -7,6 +7,7 @@ import {
     addressFromEd25519Key,
     assertHttpsUrl,
     assertSignatureValid,
+    canonicalBase64Encoder,
     createSignatureDictionary,
     ED25519_SIGNATURE_LENGTH,
     fetchSignerJson,
@@ -536,8 +537,7 @@ class FordefiSigner<TAddress extends string = string> implements SolanaMessageSi
         const sigBase64 = this.extractSignatureData(result);
         let sigBytes: Uint8Array;
         try {
-            base64Encoder ||= getBase64Encoder();
-            sigBytes = new Uint8Array(base64Encoder.encode(sigBase64));
+            sigBytes = canonicalBase64Encoder(sigBase64);
         } catch (error) {
             return throwSignerError(SignerErrorCode.PARSING_ERROR, {
                 cause: error,
@@ -1034,8 +1034,7 @@ class FordefiSigner<TAddress extends string = string> implements SolanaMessageSi
 
         let sigBytes: Uint8Array;
         try {
-            base64Encoder ||= getBase64Encoder();
-            sigBytes = new Uint8Array(base64Encoder.encode(sigBase64));
+            sigBytes = canonicalBase64Encoder(sigBase64);
         } catch (error) {
             return throwSignerError(SignerErrorCode.PARSING_ERROR, {
                 cause: error,

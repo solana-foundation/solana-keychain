@@ -421,6 +421,20 @@ describe('createFordefiSigner', () => {
 
             await expect(signer.signTransactions([mockTx])).rejects.toThrow();
         });
+
+        it('should reject a non-canonical base64 signature', async () => {
+            const signer = await createFordefiSigner(mockConfig);
+            vi.mocked(fetch)
+                .mockResolvedValueOnce(mockCreateTxResponse())
+                .mockResolvedValueOnce(mockPollResponse('completed', MOCK_SIGNATURE_BASE64.replace(/=+$/, '')));
+
+            const mockTx = { messageBytes: new Uint8Array(32) } as never;
+
+            await expect(signer.signTransactions([mockTx])).rejects.toMatchObject({
+                code: 'SIGNER_PARSING_ERROR',
+                message: expect.stringContaining('Failed to decode Fordefi signature base64'),
+            });
+        });
     });
 
     describe('signMessages', () => {
@@ -494,6 +508,19 @@ describe('createFordefiSigner', () => {
                 .mockResolvedValueOnce(mockPollResponse('completed', shortSig));
 
             await expect(signer.signMessages([{ content: new Uint8Array(32), signatures: {} }])).rejects.toThrow();
+        });
+
+        it('should reject a non-canonical base64 signature', async () => {
+            const signer = await createFordefiSigner(mockConfig);
+            vi.mocked(fetch)
+                .mockResolvedValueOnce(mockCreateTxResponse('msg-noncanonical'))
+                .mockResolvedValueOnce(mockPollResponse('completed', MOCK_SIGNATURE_BASE64.replace(/=+$/, '')));
+
+            const messages = [{ content: new Uint8Array(32), signatures: {} }];
+            await expect(signer.signMessages(messages)).rejects.toMatchObject({
+                code: 'SIGNER_PARSING_ERROR',
+                message: expect.stringContaining('Failed to decode Fordefi signature base64'),
+            });
         });
     });
 

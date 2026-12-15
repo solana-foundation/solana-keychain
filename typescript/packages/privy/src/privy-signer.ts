@@ -3,6 +3,7 @@ import { getBase64Decoder, getBase64Encoder, getUtf8Encoder } from '@solana/code
 import {
     assertHttpsUrl,
     assertSignatureValid,
+    canonicalBase64Encoder,
     createSignatureDictionary,
     extractAndVerifyReturnedSignature,
     fetchSignerJson,
@@ -156,9 +157,7 @@ class PrivySigner<TAddress extends string = string>
     }
 
     private getSignatureBytes(signature: SignatureBytesBase64): SignatureBytes {
-        const encoder = getBase64Encoder();
-        const signatureBytes = encoder.encode(signature) as SignatureBytes;
-        return signatureBytes;
+        return canonicalBase64Encoder(signature) as SignatureBytes;
     }
 
     private async signTransaction(
