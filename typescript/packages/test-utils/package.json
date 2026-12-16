@@ -33,9 +33,9 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "@solana-program/system": "^0.13.0",
+        "@solana-program/system": "^0.16.0",
         "@solana/keychain-core": "workspace:*",
-        "@solana/kit": "8.3.0",
+        "@solana/kit": "8.6.0",
         "litesvm": "^1.2.1"
     },
     "devDependencies": {

@@ -47,7 +47,7 @@
         "test:treeshakability": "agadoo dist/index.js"
     },
     "dependencies": {
-        "@solana/addresses": "8.3.0",
+        "@solana/addresses": "8.6.0",
         "@solana/keychain-core": "workspace:*",
         "@solana/keychain-aws-kms": "workspace:*",
         "@solana/keychain-cdp": "workspace:*",
@@ -78,8 +78,8 @@
     "devDependencies": {
         "@solana/codecs-core": "8.3.0",
         "@solana/codecs-strings": "8.3.0",
-        "@solana/keys": "8.3.0",
-        "@solana/signers": "8.3.0",
-        "@solana/transactions": "8.3.0"
+        "@solana/keys": "8.6.0",
+        "@solana/signers": "8.6.0",
+        "@solana/transactions": "8.6.0"
     }
 }
