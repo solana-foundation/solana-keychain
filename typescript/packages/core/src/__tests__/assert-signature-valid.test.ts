@@ -1,7 +1,8 @@
 import { getAddressDecoder } from '@solana/addresses';
 import { generateKeyPair, signBytes, SignatureBytes } from '@solana/keys';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SignerErrorCode } from '../errors.js';
 import { assertSignatureValid } from '../utils.js';
 
 async function createTestKeypair() {
@@ -15,12 +16,41 @@ async function createTestKeypair() {
 }
 
 describe('assertSignatureValid', () => {
-    it('does not throw for a valid signature', async () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('uses native verification for a valid signature', async () => {
         const kp = await createTestKeypair();
         const data = new Uint8Array([1, 2, 3, 4]);
         const signature = await kp.sign(data);
+        const verify = vi.spyOn(crypto.subtle, 'verify');
 
         await expect(assertSignatureValid({ data, signature, signerAddress: kp.address })).resolves.toBeUndefined();
+        expect(verify).toHaveBeenCalledOnce();
+    });
+
+    it('verifies the original bytes even when the caller mutates them during key import', async () => {
+        const kp = await createTestKeypair();
+        const data = new Uint8Array([1, 2, 3, 4]);
+        const signature = await kp.sign(data);
+        const verification = assertSignatureValid({ data, signature, signerAddress: kp.address });
+        data.fill(0);
+        signature.fill(0);
+        await expect(verification).resolves.toBeUndefined();
+    });
+
+    it('still checks the signature when native Ed25519 is unavailable', async () => {
+        const kp = await createTestKeypair();
+        const data = new Uint8Array([1, 2, 3, 4]);
+        const signature = await kp.sign(data);
+        vi.spyOn(crypto.subtle, 'importKey').mockRejectedValue(new Error('Unsupported algorithm'));
+
+        await expect(assertSignatureValid({ data, signature, signerAddress: kp.address })).resolves.toBeUndefined();
+        data[0] ^= 1;
+        await expect(assertSignatureValid({ data, signature, signerAddress: kp.address })).rejects.toMatchObject({
+            code: SignerErrorCode.SIGNING_FAILED,
+        });
     });
 
     it('verifies over the bytes a shared, offset view holds', async () => {
