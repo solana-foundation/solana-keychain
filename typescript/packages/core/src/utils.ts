@@ -68,14 +68,13 @@ export async function assertSignatureValid({
     const message = normalizeMessageBytes(data);
     const signatureBytes = new Uint8Array(signature);
 
-    try {
-        const algorithm = { name: 'Ed25519' };
+    const algorithm = { name: 'Ed25519' };
+    const verifiedNatively = await (async () => {
         const key = await crypto.subtle.importKey('raw', addressBytes, algorithm, false, ['verify']);
-        if (await crypto.subtle.verify(algorithm, key, signatureBytes, message)) {
-            return;
-        }
-    } catch {
-        // Some runtimes lack WebCrypto or Ed25519 support.
+        return await crypto.subtle.verify(algorithm, key, signatureBytes, message);
+    })().catch(() => false);
+    if (verifiedNatively) {
+        return;
     }
 
     // WebCrypto can reject valid ZIP-215 signatures. Let noble decide every non-success.
