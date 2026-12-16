@@ -35,6 +35,31 @@ export function base64UrlDecoder(bytes: Uint8Array): string {
 }
 
 /**
+ * Encode a padded base64 string to bytes, rejecting any non-canonical form
+ * (missing padding, set trailing bits, whitespace).
+ * Follows kit codec naming: Encoder = string → bytes.
+ */
+export function canonicalBase64Encoder(value: string): Uint8Array {
+    base64Encoder ||= getBase64Encoder();
+    base64Decoder ||= getBase64Decoder();
+    let bytes: Uint8Array;
+    try {
+        bytes = new Uint8Array(base64Encoder.encode(value));
+    } catch (error) {
+        return throwSignerError(SignerErrorCode.SERIALIZATION_ERROR, {
+            cause: error,
+            message: 'Invalid base64 string',
+        });
+    }
+    if (base64Decoder.decode(bytes) !== value) {
+        throwSignerError(SignerErrorCode.SERIALIZATION_ERROR, {
+            message: 'Invalid base64 string: not in canonical padded form',
+        });
+    }
+    return bytes;
+}
+
+/**
  * DER SubjectPublicKeyInfo header for an Ed25519 key: SEQUENCE, AlgorithmIdentifier
  * with OID 1.3.101.112, then a 33-byte BIT STRING with zero unused bits.
  */

@@ -249,6 +249,21 @@ describe('createGcpKmsSigner', () => {
             await expect(signer.signMessages([message])).rejects.toThrow('Invalid signature length');
         });
 
+        it('should throw error on non-canonical base64 signature', async () => {
+            mockFetch.mockResolvedValue(createJsonResponse({ signature: TEST_SIGNATURE_BASE64.replace(/=+$/, '') }));
+
+            const signer = createGcpKmsSigner({
+                keyName: TEST_KEY_NAME,
+                publicKey: TEST_PUBLIC_KEY,
+            });
+
+            const message = { content: new Uint8Array([1, 2, 3, 4]), signatures: {} };
+
+            await expect(signer.signMessages([message])).rejects.toMatchObject({
+                code: 'SIGNER_SERIALIZATION_ERROR',
+            });
+        });
+
         it('should throw error on missing signature', async () => {
             mockFetch.mockResolvedValue(createJsonResponse({}));
 

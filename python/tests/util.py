@@ -1,3 +1,6 @@
+import string
+
+import pytest
 from solders.address_lookup_table_account import AddressLookupTableAccount
 from solders.hash import Hash
 from solders.instruction import AccountMeta, Instruction
@@ -17,6 +20,20 @@ TEST_KEYPAIR_BASE58 = (
     "pzjkwgQ5shhq3Awijz6CjDjZrXPX7YKKgkTipBK7JAq8XW5GbDynBFChESMBrz4SvFiZ8qJAtUB6sL3PpVCnbR1"
 )
 TEST_PUBKEY = "4BuiY9QUUfPoAGNJBja3JapAuVWMc9c7in6UCgyC2zPR"
+
+_BASE64_ALPHABET = string.ascii_uppercase + string.ascii_lowercase + string.digits + "+/"
+
+
+def _set_trailing_bits(encoded: str) -> str:
+    index = _BASE64_ALPHABET.index(encoded[-3]) | 1
+    return encoded[:-3] + _BASE64_ALPHABET[index] + encoded[-2:]
+
+
+NON_CANONICAL_BASE64 = [
+    pytest.param(_set_trailing_bits, id="trailing-bits"),
+    pytest.param(lambda encoded: encoded.rstrip("="), id="no-padding"),
+    pytest.param(lambda encoded: encoded[:4] + "\n" + encoded[4:], id="newline"),
+]
 
 
 def _transfer_instruction(from_pubkey: Pubkey, to_pubkey: Pubkey | None) -> Instruction:

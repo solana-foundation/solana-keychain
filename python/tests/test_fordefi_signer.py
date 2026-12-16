@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -39,6 +40,7 @@ from solana_keychain.fordefi import (
     create_fordefi_signer,
 )
 from tests.util import (
+    NON_CANONICAL_BASE64,
     create_test_transaction,
     create_test_v0_transaction,
     create_test_v1_transaction,
@@ -358,6 +360,23 @@ async def test_sign_message_undecodable_signature() -> None:
     mock_sign_flow(status_response("signed", signatures=[{"data": "not-base64!"}]))
     with pytest.raises(SignerError) as excinfo:
         await signer.sign_message(b"hello")
+    assert excinfo.value.code == SignerErrorCode.SERIALIZATION_ERROR
+
+
+@respx.mock
+@pytest.mark.parametrize("transform", NON_CANONICAL_BASE64)
+async def test_sign_message_rejects_non_canonical_signature_base64(
+    transform: Callable[[str], str],
+) -> None:
+    keypair = Keypair()
+    message = b"fordefi-message"
+    signature = keypair.sign_message(message)
+    signer = make_black_box_signer(keypair)
+    mock_sign_flow(
+        status_response("signed", signatures=[{"data": transform(signature_b64(signature))}])
+    )
+    with pytest.raises(SignerError) as excinfo:
+        await signer.sign_message(message)
     assert excinfo.value.code == SignerErrorCode.SERIALIZATION_ERROR
 
 

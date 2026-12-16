@@ -1,5 +1,6 @@
 import base64
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -23,7 +24,11 @@ from solana_keychain.privy import (
     generate_authorization_signatures,
 )
 from solana_keychain.privy.authorization import _parse_p256_private_key
-from tests.util import create_test_transaction, create_test_v1_transaction
+from tests.util import (
+    NON_CANONICAL_BASE64,
+    create_test_transaction,
+    create_test_v1_transaction,
+)
 
 API_BASE_URL = "https://privy.example.com/v1"
 APP_ID = "test-app-id"
@@ -334,6 +339,21 @@ async def test_sign_message_undecodable_signature() -> None:
     mock_sign_response("!!!not-base64!!!")
     with pytest.raises(SignerError) as excinfo:
         await signer.sign_message(b"hello")
+    assert excinfo.value.code == SignerErrorCode.SERIALIZATION_ERROR
+
+
+@respx.mock
+@pytest.mark.parametrize("transform", NON_CANONICAL_BASE64)
+async def test_sign_message_rejects_non_canonical_signature_base64(
+    transform: Callable[[str], str],
+) -> None:
+    keypair = Keypair()
+    message = b"privy-message"
+    signature = keypair.sign_message(message)
+    signer = await initialized_signer(keypair)
+    mock_sign_response(transform(base64.b64encode(bytes(signature)).decode()))
+    with pytest.raises(SignerError) as excinfo:
+        await signer.sign_message(message)
     assert excinfo.value.code == SignerErrorCode.SERIALIZATION_ERROR
 
 

@@ -8,6 +8,7 @@ import {
     addressFromSpkiPem,
     base64UrlDecoder,
     base64UrlEncoder,
+    canonicalBase64Encoder,
 } from '../encoding.js';
 
 describe('base64UrlEncoder', () => {
@@ -26,6 +27,22 @@ describe('base64UrlEncoder', () => {
     it('rejects an invalid base64url string with a trailing single character', () => {
         // length % 4 === 1 cannot be padded to a valid base64 group
         expect(() => base64UrlEncoder('AAAAA')).toThrowError(
+            expect.objectContaining({ code: 'SIGNER_SERIALIZATION_ERROR' }),
+        );
+    });
+});
+
+describe('canonicalBase64Encoder', () => {
+    it('decodes a canonical padded string', () => {
+        expect(canonicalBase64Encoder('A'.repeat(86) + '==')).toEqual(new Uint8Array(64));
+    });
+
+    it.each([
+        ['set trailing bits', 'A'.repeat(85) + 'B=='],
+        ['missing padding', 'A'.repeat(86)],
+        ['a newline', 'A'.repeat(44) + '\n' + 'A'.repeat(42) + '=='],
+    ])('rejects %s', (_, value) => {
+        expect(() => canonicalBase64Encoder(value)).toThrowError(
             expect.objectContaining({ code: 'SIGNER_SERIALIZATION_ERROR' }),
         );
     });

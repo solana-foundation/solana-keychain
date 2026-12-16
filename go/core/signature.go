@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -36,11 +37,14 @@ func DecodeSignatureBase58(encoded, provider string) (solana.Signature, error) {
 	return SignatureFromBytes(raw, provider)
 }
 
-// DecodeSignatureBase64 decodes a base64-encoded 64-byte signature.
+// DecodeSignatureBase64 decodes a canonical base64-encoded 64-byte signature.
 func DecodeSignatureBase64(encoded, provider string) (solana.Signature, error) {
-	raw, err := base64.StdEncoding.DecodeString(encoded)
+	raw, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil {
 		return solana.Signature{}, decodeFailure(provider, "base64", err)
+	}
+	if strings.ContainsAny(encoded, "\r\n") {
+		return solana.Signature{}, decodeFailure(provider, "base64", errors.New("base64 contains a line break"))
 	}
 	return SignatureFromBytes(raw, provider)
 }
