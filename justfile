@@ -164,12 +164,6 @@ ts-build:
 ts-test:
     pnpm test:unit
 
-# Local Ed25519 verification throughput, excluding signing and network I/O
-[working-directory: 'typescript']
-ts-bench-verify:
-    pnpm --filter @solana/keychain-core build
-    node scripts/benchmark-verification.mjs
-
 # Tree-shake verification (requires build first)
 [working-directory: 'typescript']
 ts-treeshake: ts-build
