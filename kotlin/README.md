@@ -66,7 +66,7 @@ code's fixed generic message; the detail stays in `detail`. Match on `code`:
 | `SIGNER_SIGNING_FAILED` | The signer is not a required signer of the transaction, a signature fails verification against the signer's public key, or a remote signer returns a signature of the wrong length or a transaction missing the signer's signature |
 | `SIGNER_CONFIG_ERROR` | A remote signer request is not HTTPS |
 | `SIGNER_HTTP_ERROR` | A remote request fails, is redirected, or its response body cannot be read in time |
-| `SIGNER_REMOTE_API_ERROR` | A remote API answers with an error status |
+| `SIGNER_REMOTE_API_ERROR` | A remote API answers with an error status. The detail carries the status, never the response body |
 
 ## Security
 

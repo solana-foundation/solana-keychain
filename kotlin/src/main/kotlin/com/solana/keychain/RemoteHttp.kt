@@ -16,7 +16,6 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 const val MAX_RESPONSE_BYTES = 1 shl 20
-private const val REMOTE_RESPONSE_MAX_LENGTH = 256
 private const val READ_CHUNK_BYTES = 8192
 private val DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5)
 private val DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(30)
@@ -24,7 +23,6 @@ private val MAX_TIMEOUT = Duration.ofDays(1)
 private val FOLLOWED_REDIRECTS = setOf(301, 302, 303, 307, 308)
 private val WORKERS: ExecutorService =
     Executors.newCachedThreadPool { task -> Thread(task, "keychain-remote-http").apply { isDaemon = true } }
-private val UNSAFE_WHITESPACE_RUN = Regex("""[\x00-\x20\x7f\p{Zs}\x{2028}\x{2029}\x{FEFF}]+""")
 
 class RemoteRequest(
     val uri: URI,
@@ -171,11 +169,11 @@ private fun readCapped(
     return bytes.toByteArray()
 }
 
+// The provider's response body stays out of the error: it is untrusted and may carry key material.
 fun remoteApiError(
     opContext: String,
     status: Int,
-    body: ByteArray,
-): SignerError = SignerError(SignerErrorCode.REMOTE_API_ERROR, "$opContext $status: ${sanitizeRemoteResponse(String(body))}")
+): SignerError = SignerError(SignerErrorCode.REMOTE_API_ERROR, "$opContext failed with status $status")
 
 private fun positiveOr(
     value: Duration,
@@ -184,12 +182,3 @@ private fun positiveOr(
 
 // HttpURLConnection reads a zero timeout as "wait forever".
 private fun millis(timeout: Duration): Int = timeout.toMillis().coerceAtLeast(1).toInt()
-
-private fun sanitizeRemoteResponse(text: String): String {
-    val normalized = UNSAFE_WHITESPACE_RUN.replace(text, " ").trim()
-    return when {
-        normalized.isEmpty() -> "[empty remote response]"
-        normalized.codePointCount(0, normalized.length) <= REMOTE_RESPONSE_MAX_LENGTH -> normalized
-        else -> normalized.substring(0, normalized.offsetByCodePoints(0, REMOTE_RESPONSE_MAX_LENGTH)) + " [truncated]"
-    }
-}

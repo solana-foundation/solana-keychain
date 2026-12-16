@@ -163,13 +163,9 @@ class RemoteHttpTest {
 
     @Test
     fun `remote api error`() {
-        val body = " bad\u0000\u0007\t\n${Char(0x2028)}${Char(0x2029)}${Char(0xFEFF)}request\r\n"
-        val error = remoteApiError("create transaction", 500, body.toByteArray())
+        val error = remoteApiError("create transaction", 500)
         assertEquals(SignerErrorCode.REMOTE_API_ERROR, error.code)
-        assertEquals("create transaction 500: bad request", error.detail)
+        assertEquals("create transaction failed with status 500", error.detail)
         assertEquals("Remote API error", error.message)
-        assertEquals("op 400: [empty remote response]", remoteApiError("op", 400, " \u0001 ".toByteArray()).detail)
-        assertEquals("op 502: ${"é".repeat(256)} [truncated]", remoteApiError("op", 502, "é".repeat(257).toByteArray()).detail)
-        assertEquals("op 502: ${"é".repeat(256)}", remoteApiError("op", 502, "é".repeat(256).toByteArray()).detail)
     }
 }
