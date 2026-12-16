@@ -431,7 +431,7 @@ describe('createFordefiSigner', () => {
             const mockTx = { messageBytes: new Uint8Array(32) } as never;
 
             await expect(signer.signTransactions([mockTx])).rejects.toMatchObject({
-                code: 'SIGNER_PARSING_ERROR',
+                code: 'SIGNER_SERIALIZATION_ERROR',
                 message: expect.stringContaining('Failed to decode Fordefi signature base64'),
             });
         });
@@ -518,7 +518,7 @@ describe('createFordefiSigner', () => {
 
             const messages = [{ content: new Uint8Array(32), signatures: {} }];
             await expect(signer.signMessages(messages)).rejects.toMatchObject({
-                code: 'SIGNER_PARSING_ERROR',
+                code: 'SIGNER_SERIALIZATION_ERROR',
                 message: expect.stringContaining('Failed to decode Fordefi signature base64'),
             });
         });

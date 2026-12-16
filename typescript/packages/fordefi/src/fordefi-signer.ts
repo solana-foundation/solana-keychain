@@ -539,7 +539,7 @@ class FordefiSigner<TAddress extends string = string> implements SolanaMessageSi
         try {
             sigBytes = canonicalBase64Encoder(sigBase64);
         } catch (error) {
-            return throwSignerError(SignerErrorCode.PARSING_ERROR, {
+            return throwSignerError(SignerErrorCode.SERIALIZATION_ERROR, {
                 cause: error,
                 message: 'Failed to decode Fordefi signature base64',
             });
@@ -1036,7 +1036,7 @@ class FordefiSigner<TAddress extends string = string> implements SolanaMessageSi
         try {
             sigBytes = canonicalBase64Encoder(sigBase64);
         } catch (error) {
-            return throwSignerError(SignerErrorCode.PARSING_ERROR, {
+            return throwSignerError(SignerErrorCode.SERIALIZATION_ERROR, {
                 cause: error,
                 message: 'Failed to decode Fordefi signature base64',
             });

@@ -350,7 +350,7 @@ describe('createVaultSigner', () => {
             };
 
             await expect(signer.signMessages([message])).rejects.toMatchObject({
-                code: 'SIGNER_PARSING_ERROR',
+                code: 'SIGNER_SERIALIZATION_ERROR',
                 message: expect.stringContaining('Failed to decode Vault signature base64'),
             });
         });

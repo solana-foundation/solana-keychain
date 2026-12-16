@@ -127,7 +127,7 @@ class VaultSigner<TAddress extends string = string>
         try {
             sigBytes = canonicalBase64Encoder(base64Signature);
         } catch (error) {
-            return throwSignerError(SignerErrorCode.PARSING_ERROR, {
+            return throwSignerError(SignerErrorCode.SERIALIZATION_ERROR, {
                 cause: error,
                 message: 'Failed to decode Vault signature base64',
             });
