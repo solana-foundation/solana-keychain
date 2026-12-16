@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/pqc-signers]
     paths:
       - 'go/**'
       - '.github/workflows/go-ci.yml'
+      # go/pqc reads the frozen cross-language PQC vectors from here.
+      - 'typescript/packages/pqc/src/__tests__/vectors/**'
 
 permissions:
   contents: read
@@ -102,10 +104,12 @@ jobs:
               fordefi: 'signers/fordefi',
             };
 
-            // core and testutils are not signer-gated; every signer module is.
+            // core, testutils and the experimental pqc module are not signer-gated;
+            // every signer module is.
             const goUnitModules = [
               'core',
               'testutils',
+              'pqc',
               ...goUnitOrder.filter((signer) => enabled[signer]).map((signer) => moduleBySigner[signer]),
             ];
 

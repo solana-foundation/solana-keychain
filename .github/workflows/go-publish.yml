@@ -79,7 +79,8 @@ jobs:
       - name: Discover modules
         id: modules
         run: |
-          find go -name go.mod -not -path '*/.*' -printf '%h\n' | sort > modules.txt
+          # go/pqc is experimental and unversioned: it is never tagged with a release.
+          find go -name go.mod -not -path '*/.*' -not -path 'go/pqc/*' -printf '%h\n' | sort > modules.txt
           echo "Found $(wc -l < modules.txt) modules:"
           cat modules.txt
 
