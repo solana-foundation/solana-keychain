@@ -11,6 +11,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -49,7 +50,10 @@ class SignaturesTest {
                 signatureFromBytes(ByteArray(size), "test")
             }
         }
-        assertContentEquals(ByteArray(64) { 1 }, signatureFromBytes(ByteArray(64) { 1 }, "test"))
+        val raw = ByteArray(64) { 1 }
+        val signature = signatureFromBytes(raw, "test")
+        raw.fill(0)
+        assertContentEquals(ByteArray(64) { 1 }, signature)
     }
 
     @Test
@@ -112,11 +116,26 @@ class SignaturesTest {
                 "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
             "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a" to
                 "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f" to
+                "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "0100000000000000000000000000000000000000000000000000000000000080" to
+                "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
         ).forEach { (hexKey, hexSignature) ->
             val key = HexFormat.of().parseHex(hexKey)
             val signature = HexFormat.of().parseHex(hexSignature)
             assertTrue(verifyEd25519(key, zcash, signature))
             assertFalse(Ed25519.verify(signature, 0, key, 0, zcash, 0, zcash.size))
+        }
+        val identity = HexFormat.of().parseHex("01".padEnd(64, '0'))
+        val offCurve = HexFormat.of().parseHex("02".padEnd(64, '0'))
+        assertNotNull(decodePoint(identity))
+        assertNull(decodePoint(offCurve))
+    }
+
+    @Test
+    fun `not a required signer`() {
+        assertRefused(SignerErrorCode.SIGNING_FAILED, "pubkey is not a required signer of the transaction") {
+            extractAndVerifyReturnedSignature(returned(sign(seed, message)), ByteArray(32) { 9 }, message, "test")
         }
     }
 
@@ -139,14 +158,23 @@ class SignaturesTest {
 
     @Test
     fun `spki pem`() {
-        val pem = "-----BEGIN PUBLIC KEY-----\n${Base64.getEncoder().encodeToString(spki)}\n-----END PUBLIC KEY-----\n"
-        assertContentEquals(publicKey, publicKeyFromSpkiPem(pem))
+        val pem = { key: ByteArray ->
+            "-----BEGIN PUBLIC KEY-----\n${Base64.getEncoder().encodeToString(spki.copyOf(12) + key)}\n-----END PUBLIC KEY-----\n"
+        }
+        assertContentEquals(publicKey, publicKeyFromSpkiPem(pem(publicKey)))
+        assertContentEquals(publicKey, publicKeyFromSpkiPem("issued by kms\n" + pem(publicKey)))
+        assertContentEquals(publicKey, publicKeyFromSpkiPem(pem(publicKey) + "trailing"))
+        assertContentEquals(otherKey, publicKeyFromSpkiPem(pem(otherKey) + pem(publicKey)))
         assertNull(publicKeyFromSpkiPem("not a pem"))
+        assertNull(publicKeyFromSpkiPem("-----BEGIN PUBLIC KEY-----\n@@@@\n-----END PUBLIC KEY-----\n"))
     }
 
     @Test
     fun `raw key`() {
-        assertContentEquals(publicKey, publicKeyFromRawEd25519(publicKey))
+        val raw = publicKey.copyOf()
+        val key = publicKeyFromRawEd25519(raw)
+        raw.fill(0)
+        assertContentEquals(publicKey, key)
         assertNull(publicKeyFromRawEd25519(publicKey.copyOf(31)))
     }
 }

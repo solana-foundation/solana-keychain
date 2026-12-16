@@ -3,8 +3,9 @@
 **Solana transaction signing for Kotlin on JVM and Android**
 
 The Kotlin implementation of the `solana-keychain` signer contract. Calls block,
-as in Go. Ed25519 comes from [BouncyCastle](https://www.bouncycastle.org/),
-because the JDK cannot derive a public key from a seed.
+as in Go. Ed25519 signing comes from [BouncyCastle](https://www.bouncycastle.org/),
+because the JDK cannot derive a public key from a seed. Signatures are verified
+in house under ZIP-215, as in Go, TypeScript and Rust.
 
 ## Supported Backends
 
@@ -61,8 +62,11 @@ code's fixed generic message; the detail stays in `detail`. Match on `code`:
 | --- | --- |
 | `SIGNER_INVALID_PRIVATE_KEY` | A key is not 32 or 64 bytes, a 64-byte key's public half does not match its seed, or a string or file does not decode to 64 bytes |
 | `SIGNER_IO_ERROR` | A keypair file cannot be read |
-| `SIGNER_SERIALIZATION_ERROR` | A transaction is truncated, has trailing bytes, a non-canonical length, an unsupported version, fewer account keys or more signatures than its header requires |
-| `SIGNER_SIGNING_FAILED` | The signer is not a required signer of the transaction |
+| `SIGNER_SERIALIZATION_ERROR` | A transaction is truncated, has trailing bytes, a non-canonical length, an unsupported version, fewer account keys or more signatures than its header requires, or a remote response exceeds 1 MiB |
+| `SIGNER_SIGNING_FAILED` | The signer is not a required signer of the transaction, a signature fails verification against the signer's public key, or a remote signer returns a signature of the wrong length or a transaction missing the signer's signature |
+| `SIGNER_CONFIG_ERROR` | A remote signer request is not HTTPS |
+| `SIGNER_HTTP_ERROR` | A remote request fails, is redirected, or its response body cannot be read in time |
+| `SIGNER_REMOTE_API_ERROR` | A remote API answers with an error status |
 
 ## Security
 

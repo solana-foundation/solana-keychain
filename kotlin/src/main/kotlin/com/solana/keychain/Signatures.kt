@@ -19,7 +19,9 @@ private val BASE =
         BigInteger("46316835694926478169428394003475163141307993866256225615783033603165251855960"),
     )
 
-fun signatureFromBytes(
+private val PEM_BLOCK = Regex("""(?:^|\n)-----BEGIN ([^\n]*)-----\r?\n(.*?)\n-----END \1-----""", RegexOption.DOT_MATCHES_ALL)
+
+internal fun signatureFromBytes(
     raw: ByteArray,
     provider: String,
 ): ByteArray {
@@ -29,10 +31,10 @@ fun signatureFromBytes(
             "invalid signature length from $provider: expected ${Ed25519.SIGNATURE_SIZE} bytes, got ${raw.size}",
         )
     }
-    return raw
+    return raw.copyOf()
 }
 
-fun verifyEd25519(
+internal fun verifyEd25519(
     pubkey: ByteArray,
     message: ByteArray,
     signature: ByteArray,
@@ -55,7 +57,7 @@ fun verifyEd25519(
         (left.y * right.z - right.y * left.z).mod(P).signum() == 0
 }
 
-private class Point(
+internal class Point(
     val x: BigInteger,
     val y: BigInteger,
     val z: BigInteger = BigInteger.ONE,
@@ -63,7 +65,7 @@ private class Point(
 )
 
 // ZIP-215 (https://zips.z.cash/zip-0215): y >= p and a set sign bit on x = 0 are accepted.
-private fun decodePoint(encoded: ByteArray): Point? {
+internal fun decodePoint(encoded: ByteArray): Point? {
     val y = littleEndian(encoded).clearBit(255).mod(P)
     val x2 = ((y * y - BigInteger.ONE) * (D * y * y + BigInteger.ONE).modInverse(P)).mod(P)
     val candidate = x2.modPow((P + 3.toBigInteger()) / EIGHT, P)
@@ -97,7 +99,7 @@ private fun multiply(
 
 private fun littleEndian(bytes: ByteArray) = BigInteger(1, bytes.reversedArray())
 
-fun verifySignature(
+internal fun verifySignature(
     pubkey: ByteArray,
     message: ByteArray,
     signature: ByteArray,
@@ -110,7 +112,7 @@ fun verifySignature(
     }
 }
 
-fun extractAndVerifyReturnedSignature(
+internal fun extractAndVerifyReturnedSignature(
     returnedTransaction: ByteArray,
     pubkey: ByteArray,
     originalMessage: ByteArray,
@@ -124,7 +126,8 @@ fun extractAndVerifyReturnedSignature(
             throw SignerError(
                 SignerErrorCode.SERIALIZATION_ERROR,
                 "failed to deserialize signed transaction returned by $provider",
-            ).apply { initCause(e) }
+                e,
+            )
         }
     val signature = parsed.signatures.getOrNull(parsed.position)
     if (signature == null || signature.all { it == 0.toByte() }) {
@@ -134,27 +137,22 @@ fun extractAndVerifyReturnedSignature(
     return signature
 }
 
-fun publicKeyFromSpkiDer(der: ByteArray): ByteArray? =
+internal fun publicKeyFromSpkiDer(der: ByteArray): ByteArray? =
     der
         .takeIf {
             it.size == ED25519_SPKI_PREFIX.size + Ed25519.PUBLIC_KEY_SIZE &&
                 it.copyOf(ED25519_SPKI_PREFIX.size).contentEquals(ED25519_SPKI_PREFIX)
         }?.copyOfRange(ED25519_SPKI_PREFIX.size, der.size)
 
-fun publicKeyFromSpkiPem(pem: String): ByteArray? {
-    val body =
-        pem
-            .lines()
-            .filterNot { it.startsWith("-----") }
-            .joinToString("")
-            .filterNot { it.isWhitespace() }
+internal fun publicKeyFromSpkiPem(pem: String): ByteArray? {
+    val body = PEM_BLOCK.find(pem)?.groupValues?.get(2) ?: return null
     val der =
         try {
-            Base64.getDecoder().decode(body)
+            Base64.getDecoder().decode(body.filterNot { it.isWhitespace() })
         } catch (e: IllegalArgumentException) {
             return null
         }
     return publicKeyFromSpkiDer(der)
 }
 
-fun publicKeyFromRawEd25519(raw: ByteArray): ByteArray? = raw.takeIf { it.size == Ed25519.PUBLIC_KEY_SIZE }
+internal fun publicKeyFromRawEd25519(raw: ByteArray): ByteArray? = raw.takeIf { it.size == Ed25519.PUBLIC_KEY_SIZE }?.copyOf()

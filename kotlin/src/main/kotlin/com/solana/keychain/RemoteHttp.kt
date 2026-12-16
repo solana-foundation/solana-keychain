@@ -13,6 +13,7 @@ const val MAX_RESPONSE_BYTES = 1 shl 20
 private const val REMOTE_RESPONSE_MAX_LENGTH = 256
 private val DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5)
 private val DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(30)
+private val MAX_TIMEOUT = Duration.ofDays(1)
 private val FOLLOWED_REDIRECTS = setOf(301, 302, 303, 307, 308)
 private val UNSAFE_WHITESPACE_RUN = Regex("""[\x00-\x20\x7f\p{Zs}\x{2028}\x{2029}\x{FEFF}]+""")
 
@@ -33,37 +34,33 @@ class RemoteHttp(
             .followRedirects(HttpClient.Redirect.NEVER)
             .build()
 
-    internal fun request(builder: HttpRequest.Builder): HttpRequest {
-        val request = builder.timeout(requestTimeout).build()
-        if (!request.uri().scheme.equals("https", ignoreCase = true)) {
-            throw SignerError(SignerErrorCode.CONFIG_ERROR, "non-HTTPS request blocked: signer requests must use https")
-        }
-        return request
-    }
+    internal fun request(builder: HttpRequest.Builder): HttpRequest = builder.timeout(requestTimeout).build()
 
     fun send(
         builder: HttpRequest.Builder,
         provider: String,
     ): RemoteResponse {
         val request = request(builder)
+        if (!request.uri().scheme.equals("https", ignoreCase = true)) {
+            throw SignerError(SignerErrorCode.CONFIG_ERROR, "non-HTTPS request blocked: signer requests must use https")
+        }
+        return exchange(request, provider)
+    }
+
+    internal fun exchange(
+        request: HttpRequest,
+        provider: String,
+    ): RemoteResponse {
         val started = System.nanoTime()
         val response =
             try {
                 client.send(request, HttpResponse.BodyHandlers.ofInputStream())
             } catch (e: IOException) {
-                throw SignerError(SignerErrorCode.HTTP_ERROR, "request to $provider api failed").apply { initCause(e) }
+                throw SignerError(SignerErrorCode.HTTP_ERROR, "request to $provider api failed", e)
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
-                throw SignerError(SignerErrorCode.HTTP_ERROR, "request to $provider api failed").apply { initCause(e) }
+                throw SignerError(SignerErrorCode.HTTP_ERROR, "request to $provider api failed", e)
             }
-        return read(response, started, provider)
-    }
-
-    internal fun read(
-        response: HttpResponse<InputStream>,
-        started: Long,
-        provider: String,
-    ): RemoteResponse {
         val status = response.statusCode()
         if (status in FOLLOWED_REDIRECTS &&
             response
@@ -94,7 +91,7 @@ private fun readBefore(
     return try {
         body.readNBytes(MAX_RESPONSE_BYTES + 1)
     } catch (e: IOException) {
-        throw SignerError(SignerErrorCode.HTTP_ERROR, "failed to read $provider response body").apply { initCause(e) }
+        throw SignerError(SignerErrorCode.HTTP_ERROR, "failed to read $provider response body", e)
     } finally {
         timer.complete(Unit)
     }
@@ -109,7 +106,7 @@ fun remoteApiError(
 private fun positiveOr(
     value: Duration,
     default: Duration,
-): Duration = value.takeUnless { it.isNegative || it.isZero } ?: default
+): Duration = value.takeUnless { it.isNegative || it.isZero }?.coerceAtMost(MAX_TIMEOUT) ?: default
 
 private fun sanitizeRemoteResponse(text: String): String {
     val normalized = UNSAFE_WHITESPACE_RUN.replace(text, " ").trim()

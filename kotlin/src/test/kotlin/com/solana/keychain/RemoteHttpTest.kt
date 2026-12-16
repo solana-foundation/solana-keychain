@@ -1,12 +1,13 @@
 package com.solana.keychain
 
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.time.Duration
+import java.time.temporal.ChronoUnit
 import java.util.Optional
 import kotlin.concurrent.thread
 import kotlin.test.Test
@@ -48,12 +49,7 @@ private fun serve(
     return server.localPort
 }
 
-private fun RemoteHttp.fetch(port: Int) =
-    read(
-        client.send(HttpRequest.newBuilder(URI("http://127.0.0.1:$port/")).build(), HttpResponse.BodyHandlers.ofInputStream()),
-        System.nanoTime(),
-        "test",
-    )
+private fun RemoteHttp.fetch(port: Int) = exchange(request(builder("http://127.0.0.1:$port/")), "test")
 
 class RemoteHttpTest {
     @Test
@@ -67,8 +63,10 @@ class RemoteHttpTest {
     fun `no redirects`() {
         val http = RemoteHttp()
         assertEquals(HttpClient.Redirect.NEVER, http.client.followRedirects())
-        assertRefused(SignerErrorCode.HTTP_ERROR, "HTTP redirect blocked: remote signer APIs must respond directly") {
-            http.fetch(serve(reply("302 Found", "Location: https://example.com/\r\n")))
+        listOf("301 Moved Permanently", "302 Found", "303 See Other", "307 Temporary Redirect", "308 Permanent Redirect").forEach {
+            assertRefused(SignerErrorCode.HTTP_ERROR, "HTTP redirect blocked: remote signer APIs must respond directly") {
+                http.fetch(serve(reply(it, "Location: https://example.com/\r\n")))
+            }
         }
         assertEquals(304, http.fetch(serve(reply("304 Not Modified", "Location: https://example.com/\r\n"))).status)
         assertEquals(300, http.fetch(serve(reply("300 Multiple Choices", body = "pick"))).status)
@@ -85,12 +83,15 @@ class RemoteHttpTest {
         val nonPositive = RemoteHttp(Duration.ZERO, Duration.ofSeconds(-1))
         assertEquals(Optional.of(Duration.ofSeconds(5)), nonPositive.client.connectTimeout())
         assertEquals(Optional.of(Duration.ofSeconds(30)), nonPositive.request(builder("https://example.com")).timeout())
+        val huge = RemoteHttp(ChronoUnit.FOREVER.duration, ChronoUnit.FOREVER.duration)
+        assertEquals(Optional.of(Duration.ofDays(1)), huge.client.connectTimeout())
+        assertEquals(Optional.of(Duration.ofDays(1)), huge.request(builder("https://example.com")).timeout())
         val stalled = serve("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nab", stall = true)
-        val started = System.nanoTime()
-        assertRefused(SignerErrorCode.HTTP_ERROR, "failed to read test response body") {
-            RemoteHttp(requestTimeout = Duration.ofMillis(500)).fetch(stalled)
+        assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+            assertRefused(SignerErrorCode.HTTP_ERROR, "failed to read test response body") {
+                RemoteHttp(requestTimeout = Duration.ofMillis(500)).fetch(stalled)
+            }
         }
-        assertTrue(System.nanoTime() - started < Duration.ofSeconds(10).toNanos())
     }
 
     @Test

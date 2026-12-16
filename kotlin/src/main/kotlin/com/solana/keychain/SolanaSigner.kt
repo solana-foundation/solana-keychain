@@ -43,7 +43,8 @@ enum class SignerErrorCode(
 class SignerError(
     val code: SignerErrorCode,
     val detail: String,
-) : Exception(code.message)
+    cause: Throwable? = null,
+) : Exception(code.message, cause)
 
 object Base58 {
     private const val ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
