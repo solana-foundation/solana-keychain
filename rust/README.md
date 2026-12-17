@@ -621,10 +621,9 @@ troubleshooting.
 
 Supported devices are whatever `solana-remote-wallet` enumerates: Nano S,
 Nano S Plus, Nano X, Stax, Flex and Nano Gen5. Gen5 needs `solana-remote-wallet`
->= 4.1, the first release carrying its USB product IDs; the dependency range is
-left wide at `4` so a consumer still on the solana 3.x-transaction line resolves
-to 4.0.3 and gets every other device without migrating first. That resolution is
-a property of *your* graph, not of this crate: check it with
+>= 4.1, the first release carrying its USB product IDs; the dependency requires
+`4.5.0` or later, which also pulls `solana-signature` >= 3.6 and
+`solana-offchain-message` 4 into your graph. Check the resolved version with
 `cargo tree -i solana-remote-wallet`. A Gen5 on a 4.0.x build does not fail
 loudly, it simply never enumerates, so the backend detects an attached
 Ledger-vendor device it could not enumerate and names the product id and the
