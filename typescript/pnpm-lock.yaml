@@ -477,6 +477,9 @@ importers:
 
   packages/pqc:
     dependencies:
+      '@noble/hashes':
+        specifier: 2.4.0
+        version: 2.4.0
       '@noble/post-quantum':
         specifier: 0.7.1
         version: 0.7.1
@@ -484,6 +487,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@aws-sdk/client-kms':
+        specifier: ^3.1076.0
+        version: 3.1076.0
       '@solana/addresses':
         specifier: 8.3.0
         version: 8.3.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)
@@ -502,6 +508,9 @@ importers:
       '@solana/transactions':
         specifier: 8.3.0
         version: 8.3.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)
+      google-auth-library:
+        specifier: ^10.9.1
+        version: 10.9.1(supports-color@8.1.1)
 
   packages/privy:
     dependencies:
