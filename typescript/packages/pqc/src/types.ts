@@ -1,7 +1,19 @@
+import { SignerErrorCode, throwSignerError } from '@solana/keychain-core';
+
 export const MLDSA44_SEED_LEN = 32;
 export const MLDSA44_SECRET_KEY_LEN = 2560;
 export const MLDSA44_PUBLIC_KEY_LEN = 1312;
 export const MLDSA44_SIGNATURE_LEN = 2420;
+
+/** A copy of `bytes`, which must be a 1,312-byte ML-DSA-44 public key. */
+export function assertMlDsa44PublicKey(bytes: unknown): Uint8Array {
+    if (!(bytes instanceof Uint8Array) || bytes.length !== MLDSA44_PUBLIC_KEY_LEN) {
+        throwSignerError(SignerErrorCode.INVALID_PUBLIC_KEY, {
+            message: `ML-DSA-44 public key must be ${MLDSA44_PUBLIC_KEY_LEN} bytes`,
+        });
+    }
+    return new Uint8Array(bytes);
+}
 
 export const FALCON512_SEED_LEN = 48;
 export const FALCON512_SECRET_KEY_LEN = 1281;
