@@ -188,7 +188,6 @@ getrandom_03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] 
 tokio = { version = "1.52", features = ["test-util", "macros", "rt", "rt-multi-thread"] }
 wiremock = "0.6"
 dotenvy = "0.15.7"
-litesvm-v3 = { package = "litesvm", version = "=0.8.1" }
 # Earlier versions pinned solana-pubkey ~4.1, blocking 4.2-line consumers.
 # 0.16+ replaced solana-loader-v4-program with -interface, removing that pin.
 litesvm-v4 = { package = "litesvm", version = "=0.18.4" }
