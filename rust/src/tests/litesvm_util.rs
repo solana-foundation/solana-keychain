@@ -2,16 +2,13 @@ use crate::sdk_adapter::{Hash, Pubkey, VersionedTransaction};
 use crate::transaction_util::serialize_wire_transaction;
 use std::error::Error;
 
-#[cfg(feature = "sdk-v3")]
-use litesvm_v3::LiteSVM;
-#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 use litesvm_v4::LiteSVM;
 
-// No litesvm release tracks solana-transaction 5 yet, so under sdk-v5 the
+// litesvm tracks solana-transaction 4 only, so under sdk-v3 and sdk-v5 the
 // bincode hop below re-decodes into litesvm's solana-transaction 4 type.
-#[cfg(not(feature = "sdk-v5"))]
+#[cfg(feature = "sdk-v4")]
 use crate::sdk_adapter::VersionedTransaction as LiteSvmTransaction;
-#[cfg(feature = "sdk-v5")]
+#[cfg(not(feature = "sdk-v4"))]
 use solana_transaction_v4::versioned::VersionedTransaction as LiteSvmTransaction;
 
 pub async fn start_litesvm(payer: &Pubkey) -> Result<LiteSVM, Box<dyn Error>> {
