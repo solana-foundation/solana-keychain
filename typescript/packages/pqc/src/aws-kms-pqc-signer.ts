@@ -3,9 +3,11 @@ import { shake256 } from '@noble/hashes/sha3.js';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { DEFAULT_FETCH_TIMEOUT_MS, SignerErrorCode, throwSignerError } from '@solana/keychain-core';
 
-import { assertMlDsa44PublicKey, type PqcSigner } from './types.js';
+import { assertMlDsa44PublicKey, MLDSA44_SIGNATURE_LEN, type PqcSigner } from './types.js';
 
 const MAX_RAW_MESSAGE_LEN = 4096;
+
+type AwsError = { $metadata?: { httpStatusCode?: number } };
 
 export type AwsKmsPqcSignerConfig = {
     credentials?: { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
@@ -19,14 +21,6 @@ export type AwsKmsPqcSignerConfig = {
 function externalMu(publicKey: Uint8Array, message: Uint8Array): Uint8Array {
     const tr = shake256(publicKey, { dkLen: 64 });
     return shake256.create({ dkLen: 64 }).update(tr).update(new Uint8Array([0, 0])).update(message).digest();
-}
-
-function verifies(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
-    try {
-        return ml_dsa44.verify(signature, message, publicKey);
-    } catch {
-        return false;
-    }
 }
 
 /**
@@ -64,13 +58,19 @@ export function createAwsKmsPqcSigner(config: AwsKmsPqcSignerConfig): PqcSigner<
                     throwSignerError(SignerErrorCode.REMOTE_API_ERROR, {
                         cause: error,
                         message: 'AWS KMS Sign operation failed',
+                        status: (error as AwsError | null)?.$metadata?.httpStatusCode,
                     }),
                 );
             if (!response.Signature) {
                 throwSignerError(SignerErrorCode.REMOTE_API_ERROR, { message: 'No signature in AWS KMS response' });
             }
             const bytes = new Uint8Array(response.Signature);
-            if (!verifies(bytes, message, publicKey)) {
+            if (bytes.length !== MLDSA44_SIGNATURE_LEN) {
+                throwSignerError(SignerErrorCode.SIGNING_FAILED, {
+                    message: `Invalid signature length: expected ${MLDSA44_SIGNATURE_LEN} bytes, got ${bytes.length}`,
+                });
+            }
+            if (!ml_dsa44.verify(bytes, message, publicKey)) {
                 throwSignerError(SignerErrorCode.SIGNING_FAILED, {
                     message: 'AWS KMS ML-DSA-44 signature does not verify under the pinned public key',
                 });

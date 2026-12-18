@@ -1,10 +1,9 @@
-import { shake256 } from '@noble/hashes/sha3.js';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { DEFAULT_FETCH_TIMEOUT_MS, SignerErrorCode } from '@solana/keychain-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AwsKmsPqcSignerConfig, createAwsKmsPqcSigner } from '../aws-kms-pqc-signer.js';
-import { MLDSA44_PUBLIC_KEY_LEN, MLDSA44_SEED_LEN } from '../index.js';
+import { MLDSA44_PUBLIC_KEY_LEN, MLDSA44_SEED_LEN, MLDSA44_SIGNATURE_LEN } from '../index.js';
 import { catchSignerError, catchSignerErrorAsync, loadVectors } from './fixtures.js';
 
 const mockSend = vi.fn();
@@ -61,21 +60,19 @@ describe('createAwsKmsPqcSigner', () => {
 
     it('sends a 4,097-byte message as EXTERNAL_MU and verifies over the full message', async () => {
         const message = messageOf(4097);
-        const signature = ml_dsa44.sign(message, KEY.secretKey);
-        mockSend.mockResolvedValueOnce({ Signature: signature });
-        const tr = shake256(KEY.publicKey, { dkLen: 64 });
-        const mu = shake256(new Uint8Array([...tr, 0, 0, ...message]), { dkLen: 64 });
+        mockSend.mockImplementationOnce(({ input }) =>
+            Promise.resolve({ Signature: ml_dsa44.internal.sign(input.Message, KEY.secretKey, { externalMu: true }) }),
+        );
 
-        const result = await signer().signPqc(message);
+        await expect(signer().signPqc(message)).resolves.toMatchObject({ scheme: 'MlDsa44' });
 
-        expect(mockSend.mock.calls[0]![0].input).toEqual({
+        const { input } = mockSend.mock.calls[0]![0];
+        expect(input).toMatchObject({
             KeyId: KEY_ID,
-            Message: mu,
             MessageType: 'EXTERNAL_MU',
             SigningAlgorithm: 'ML_DSA_SHAKE_256',
         });
-        expect(mu).toHaveLength(64);
-        expect(result).toEqual({ bytes: signature, scheme: 'MlDsa44' });
+        expect(input.Message).toHaveLength(64);
     });
 
     describe.each([4096, 4097])('a %i-byte message', length => {
@@ -100,6 +97,15 @@ describe('createAwsKmsPqcSigner', () => {
 
         expect(error.code).toBe(SignerErrorCode.REMOTE_API_ERROR);
         expect(error.message).toBe('No signature in AWS KMS response');
+    });
+
+    it('refuses a signature that is not 2,420 bytes before verifying it', async () => {
+        mockSend.mockResolvedValueOnce({ Signature: new Uint8Array(MLDSA44_SIGNATURE_LEN - 1) });
+
+        const error = await catchSignerErrorAsync(signer().signPqc(messageOf(32)));
+
+        expect(error.code).toBe(SignerErrorCode.SIGNING_FAILED);
+        expect(error.message).toBe('Invalid signature length: expected 2420 bytes, got 2419');
     });
 
     it('bounds the Sign call with a timeout signal', async () => {
@@ -137,6 +143,15 @@ describe('createAwsKmsPqcSigner', () => {
         expect(error.code).toBe(SignerErrorCode.REMOTE_API_ERROR);
         expect(error.message).toBe('AWS KMS Sign operation failed');
         expect(error.context?.cause).toBe(failure);
+    });
+
+    it('keeps the HTTP status of a rejected Sign call', async () => {
+        mockSend.mockRejectedValueOnce(Object.assign(new Error('Throttled'), { $metadata: { httpStatusCode: 429 } }));
+
+        const error = await catchSignerErrorAsync(signer().signPqc(messageOf(32)));
+
+        expect(error.code).toBe(SignerErrorCode.REMOTE_API_ERROR);
+        expect(error.context?.status).toBe(429);
     });
 
     it('refuses an empty keyId', () => {
