@@ -294,6 +294,13 @@ message payloads.
 - **HTTPS is enforced** for remote backends via `core.NewHTTPClient`, which rejects
   any non-`https` request.
 
+### Experimental: post-quantum signers
+
+[`pqc`](pqc/) holds in-memory ML-DSA-44 and Falcon-512 signers behind their own
+`pqc.Signer` interface, separate from `SolanaSigner`. It is experimental,
+unaudited, not released with the modules above, and not for production. See its
+[README](pqc/README.md).
+
 ## Security
 
 The Go implementation is covered by the

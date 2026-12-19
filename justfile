@@ -338,7 +338,7 @@ go-test:
     #!/usr/bin/env bash
     set -euo pipefail
     for mod in $(find . -name go.mod | sort); do
-        (cd "$(dirname "$mod")" && go test -race ./...)
+        (cd "$(dirname "$mod")" && go test -race -count=1 ./...)
     done
 
 [working-directory: 'go']
@@ -690,3 +690,9 @@ go-release-prep version:
                 -require=github.com/solana-foundation/solana-keychain/go/testutils/v2@{{version}} && \
             go mod tidy)
     done
+    # go/pqc is never tagged and keeps its replace directive, but its users
+    # resolve go/core from the required version: keep it on the release.
+    echo "==> pqc"
+    (cd pqc && \
+        go mod edit -require=github.com/solana-foundation/solana-keychain/go/core/v2@{{version}} && \
+        go mod tidy)

@@ -6,10 +6,12 @@ import { catchSignerError, loadVectors, NOBLE, vectorFor } from './fixtures.js';
 
 const SCHEMES: PqcScheme[] = ['MlDsa44', 'Falcon512'];
 
+const go = loadVectors('go.json');
 const rust = loadVectors('rust.json');
 const typescript = loadVectors('typescript.json');
 
 describe.each([
+    ['go.json', go],
     ['rust.json', rust],
     ['typescript.json', typescript],
 ])('%s', (_, vectors) => {
@@ -54,6 +56,34 @@ describe('rust.json', () => {
             expect(error.code).toBe(SignerErrorCode.INVALID_PRIVATE_KEY);
             expect(error.message).toMatch(/not portable/);
         }
+    });
+});
+
+describe('go.json', () => {
+    it('shares both seeds and both keys with Rust, but not the signatures', () => {
+        for (const scheme of SCHEMES) {
+            const goVector = vectorFor(go, scheme);
+            const rustVector = vectorFor(rust, scheme);
+
+            expect(goVector.seed).toEqual(rustVector.seed);
+            expect(goVector.publicKey).toEqual(rustVector.publicKey);
+            expect(goVector.secretKey).toEqual(rustVector.secretKey);
+            expect(goVector.signature).not.toEqual(rustVector.signature);
+        }
+    });
+
+    it('ML-DSA-44 seed derives the Go public key and secret key', () => {
+        const { publicKey, secretKey, seed } = go.mlDsa44;
+
+        expect(createMemoryPqcSignerFromSeed('MlDsa44', seed).pqcPublicKey().bytes).toEqual(publicKey);
+        expect(NOBLE.MlDsa44.keygen(seed).secretKey).toEqual(secretKey);
+    });
+
+    it('Falcon-512 32-byte seed is rejected as not portable', () => {
+        expect(go.falcon512.seed).toHaveLength(32);
+        const error = catchSignerError(() => createMemoryPqcSignerFromSeed('Falcon512', go.falcon512.seed));
+        expect(error.code).toBe(SignerErrorCode.INVALID_PRIVATE_KEY);
+        expect(error.message).toMatch(/not portable/);
     });
 });
 
