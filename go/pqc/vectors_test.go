@@ -17,6 +17,10 @@ import (
 
 // vectorsDir holds the frozen cross-language vectors that the Rust, TypeScript
 // and Go suites share. See its README.md.
+//
+// The directory is outside this module, so go test does not track it for its
+// result cache: after editing a vector, run the tests with -count=1, as CI and
+// "just go-test" do.
 const vectorsDir = "../../typescript/packages/pqc/src/__tests__/vectors"
 
 var schemes = []Scheme{MLDSA44, Falcon512}

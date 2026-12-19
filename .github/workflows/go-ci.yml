@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # feat/pqc-signers is the long-lived branch of the experimental PQC signers.
+    # Drop it from this list once that branch is merged into main.
     branches: [main, feat/pqc-signers]
     paths:
       - 'go/**'
@@ -161,6 +163,16 @@ jobs:
           cd '${{ matrix.module }}'
           go build ./...
           go test -race -count=1 ./...
+      # go/pqc is never tagged, so its users resolve go/core from the version
+      # that go.mod requires, not from the replace directive used above.
+      - name: Build pqc against the required core release
+        if: ${{ matrix.module == 'pqc' }}
+        run: |
+          cd pqc
+          cp go.mod go.sum "$RUNNER_TEMP/"
+          go mod edit -modfile="$RUNNER_TEMP/go.mod" \
+            -dropreplace=github.com/solana-foundation/solana-keychain/go/core/v2
+          go vet -mod=mod -modfile="$RUNNER_TEMP/go.mod" ./...
 
   go-integration-test:
     needs: resolve-signers

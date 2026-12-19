@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"github.com/pornin/go-fn-dsa/fndsa"
@@ -267,8 +270,18 @@ func TestSignPQCFailures(t *testing.T) {
 
 		canceled, cancel := context.WithCancel(context.Background())
 		cancel()
-		if _, err := signer.SignPQC(canceled, []byte("msg")); !errors.Is(err, context.Canceled) {
+		_, err := signer.SignPQC(canceled, []byte("msg"))
+		requireCode(t, err, core.CodeSigningFailed)
+		if !errors.Is(err, context.Canceled) {
 			t.Errorf("%s: canceled context: %v", scheme, err)
+		}
+
+		expired, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
+		_, err = signer.SignPQC(expired, []byte("msg"))
+		cancel()
+		requireCode(t, err, core.CodeSigningFailed)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: expired context: %v", scheme, err)
 		}
 
 		// A signature that does not verify under the signer's own key is never returned.
@@ -301,6 +314,81 @@ func TestPublicKeyBytesAreACopy(t *testing.T) {
 	}
 }
 
+// leaksKeyMaterial reports whether rendered holds one of secrets in hex, in
+// base64 or as the decimal list that %v prints for a byte slice.
+func leaksKeyMaterial(rendered string, secrets [][]byte) bool {
+	for _, secret := range secrets {
+		for _, form := range []string{
+			hex.EncodeToString(secret),
+			base64.StdEncoding.EncodeToString(secret),
+			strings.Trim(fmt.Sprintf("%d", secret), "[]"), // "1 2 3"
+		} {
+			if strings.Contains(rendered, form) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestLoggingAndJSONDoNotLeakSecrets(t *testing.T) {
+	for _, scheme := range schemes {
+		generated, err := GenerateMemorySigner(scheme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Nine bytes are a whole number of base64 groups, so the base64 of
+		// these prefixes is a substring of the base64 of the full value.
+		secrets := [][]byte{generated.Seed[:9], generated.SecretKey[:9]}
+		values := []any{generated, &generated, generated.Signer, *generated.Signer}
+
+		handlers := map[string]func(*bytes.Buffer) slog.Handler{
+			"JSON": func(out *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(out, nil) },
+			"text": func(out *bytes.Buffer) slog.Handler { return slog.NewTextHandler(out, nil) },
+		}
+		for name, newHandler := range handlers {
+			for _, value := range values {
+				var out bytes.Buffer
+				slog.New(newHandler(&out)).Info("generated", "value", value)
+				if leaksKeyMaterial(out.String(), secrets) {
+					t.Fatalf("%s: %T logged with the slog %s handler leaks key material", scheme, value, name)
+				}
+				if !strings.Contains(out.String(), "pqc.MemorySigner{scheme: "+scheme.String()+"}") {
+					t.Fatalf("%s: %T logged with the slog %s handler as %s", scheme, value, name, out.String())
+				}
+			}
+		}
+
+		for _, value := range values {
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(encoded) != "{}" {
+				t.Fatalf("%s: json.Marshal(%T) = %.80s, want {}", scheme, value, encoded)
+			}
+		}
+	}
+}
+
+func TestZeroValueSignerDoesNotPanic(t *testing.T) {
+	var nilSigner *MemorySigner
+	for name, signer := range map[string]*MemorySigner{"zero": {}, "nil": nilSigner} {
+		publicKey := signer.PQCPublicKey()
+		if publicKey.Scheme != 0 || publicKey.Bytes != nil {
+			t.Errorf("%s: public key = %v, want the empty value", name, publicKey)
+		}
+		signature, err := signer.SignPQC(context.Background(), []byte("msg"))
+		requireCode(t, err, core.CodeNotInitialized)
+		if signature.Bytes != nil {
+			t.Errorf("%s: a signature came back with the error", name)
+		}
+	}
+	if got, want := (MemorySigner{}).String(), "pqc.MemorySigner{scheme: Scheme(0)}"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+}
+
 func TestFormattingDoesNotLeakSecrets(t *testing.T) {
 	for _, scheme := range schemes {
 		generated, err := GenerateMemorySigner(scheme)
@@ -312,16 +400,8 @@ func TestFormattingDoesNotLeakSecrets(t *testing.T) {
 		for _, value := range []any{generated, &generated, generated.Signer, *generated.Signer} {
 			for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 				rendered := fmt.Sprintf(verb, value)
-				for _, secret := range secrets {
-					for _, form := range []string{
-						hex.EncodeToString(secret),
-						base64.StdEncoding.EncodeToString(secret),
-						strings.Trim(fmt.Sprintf("%d", secret), "[]"), // "1 2 3": how %v prints a byte slice
-					} {
-						if strings.Contains(rendered, form) {
-							t.Fatalf("%s: %T rendered with %s leaks key material", scheme, value, verb)
-						}
-					}
+				if leaksKeyMaterial(rendered, secrets) {
+					t.Fatalf("%s: %T rendered with %s leaks key material", scheme, value, verb)
 				}
 				if len(rendered) > 200 {
 					t.Fatalf("%s: %T rendered with %s is %d bytes long", scheme, value, verb, len(rendered))

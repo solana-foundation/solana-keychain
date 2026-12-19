@@ -9,8 +9,10 @@ In-memory post-quantum signers (ML-DSA-44 and Falcon-512) for Go.
 ## Installation
 
 ```bash
-go get github.com/solana-foundation/solana-keychain/go/pqc@feat/pqc-signers
+go get github.com/solana-foundation/solana-keychain/go/pqc@<commit>
 ```
+
+Replace `<commit>` with a commit hash of the `feat/pqc-signers` branch. The branch name does not work as a version: it has a slash, which the default `GOPROXY` rejects.
 
 The module has no version tags. `go get` records the commit as a pseudo-version, and every commit may break the API.
 
@@ -60,7 +62,7 @@ func main() {
 }
 ```
 
-`signature` and `publicKey` are `{Scheme, Bytes}` structs. Errors are `*core.SignerError`: match the code with `core.CodeOf(err)`.
+`signature` and `publicKey` are `{Scheme, Bytes}` structs. Errors are `*core.SignerError`: match the code with `core.CodeOf(err)`. A canceled or expired context fails `SignPQC` with `SIGNER_SIGNING_FAILED`, and the error still matches `context.Canceled` or `context.DeadlineExceeded` with `errors.Is`.
 
 | Scheme          | Library                        | Seed     | Secret key  | Public key  | Signature   |
 | --------------- | ------------------------------ | -------- | ----------- | ----------- | ----------- |
@@ -91,4 +93,6 @@ The tests read the golden vectors of all three implementations from [`typescript
 - **Imported Falcon-512 secret keys are checked to be a short NTRU basis.** The encoding stores `f`, `g` and `F` only, so any 1,281-byte buffer decodes, and `go-fn-dsa` can loop forever signing with a corrupted one. The check is the one of the Rust crate: it recomputes `G`, then checks the NTRU equation `f*G - g*F = q` and the basis-length bound that keygen enforces.
 - **Imported secret keys must sign for their own public key.** The key signs a probe message, and the signature must verify under the public key decoded from the key's own bytes. A key that fails is rejected with `SIGNER_INVALID_PRIVATE_KEY`. The ML-DSA-44 check is not complete: a key corrupted only in its `t0` part can pass.
 - **Every signature is verified under the signer's own public key before it is returned.** One that does not verify fails with `SIGNER_SIGNING_FAILED`, which is how a corrupted key that passed import shows up.
-- **Errors are redacted** `*core.SignerError`s (`SIGNER_INVALID_PRIVATE_KEY`, `SIGNER_SIGNING_FAILED`, `SIGNER_CONFIG_ERROR`) and never carry key material. `MemorySigner` and `GeneratedMemorySigner` print without their keys.
+- **Errors are redacted** `*core.SignerError`s (`SIGNER_INVALID_PRIVATE_KEY`, `SIGNER_SIGNING_FAILED`, `SIGNER_CONFIG_ERROR`, `SIGNER_NOT_INITIALIZED`) and never carry key material.
+- **`MemorySigner` and `GeneratedMemorySigner` leave their keys out of `fmt`, `log/slog` and `encoding/json` output.** That is all: another encoder that reads exported fields, such as `encoding/gob`, still writes `Seed` and `SecretKey`.
+- **Use the constructors.** A zero-value `MemorySigner` holds no key: `SignPQC` fails with `SIGNER_NOT_INITIALIZED`.
