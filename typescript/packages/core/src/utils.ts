@@ -24,7 +24,7 @@ import {
 /**
  * Copies caller-supplied bytes into a fresh, zero-offset `Uint8Array`.
  */
-export function normalizeMessageBytes(bytes: ArrayLike<number>): Uint8Array {
+export function normalizeMessageBytes(bytes: ArrayLike<number>): Uint8Array<ArrayBuffer> {
     const copy = new Uint8Array(bytes.length);
     copy.set(bytes);
     return copy;
@@ -58,19 +58,29 @@ interface AssertSignatureValidOptions {
  * @param data - The original data that was signed
  * @throws {SignerError} If the signature verification fails
  */
-// eslint-disable-next-line @typescript-eslint/require-await -- verification is synchronous now, but the exported signature stays promise-returning
 export async function assertSignatureValid({
     data,
     signature,
     signerAddress,
 }: AssertSignatureValidOptions): Promise<void> {
     const addressBytes = getAddressEncoder().encode(signerAddress);
+    // Both verifiers must see the same bytes even if the caller mutates a view during key import.
     const message = normalizeMessageBytes(data);
+    const signatureBytes = new Uint8Array(signature);
 
+    const algorithm = { name: 'Ed25519' };
+    const verifiedNatively = await (async () => {
+        const key = await crypto.subtle.importKey('raw', addressBytes, algorithm, false, ['verify']);
+        return await crypto.subtle.verify(algorithm, key, signatureBytes, message);
+    })().catch(() => false);
+    if (verifiedNatively) {
+        return;
+    }
+
+    // WebCrypto can reject valid ZIP-215 signatures. Let noble decide every non-success.
     let valid: boolean;
     try {
-        // ZIP-215 by default, matching the runtime; WebCrypto is stricter.
-        valid = ed25519.verify(signature, message, addressBytes as Uint8Array);
+        valid = ed25519.verify(signatureBytes, message, addressBytes as Uint8Array);
     } catch (error) {
         throwSignerError(SignerErrorCode.SIGNING_FAILED, {
             address: signerAddress,
