@@ -62,6 +62,15 @@ const signature = await signer.signPqc(framed);
 
 The public key is pinned, so construction makes no network call. A message of up to 4,096 bytes is sent as `RAW`; a longer one is sent as `EXTERNAL_MU`, with the FIPS 204 mu computed locally. Either way the signature is verified over the full message under the pinned public key before it is returned. Without `credentials`, the AWS SDK's default credential chain is used.
 
+GetPublicKey returns a 1,334-byte DER SubjectPublicKeyInfo. The raw key is the 1,312 bytes after its 22-byte header:
+
+```typescript
+const { PublicKey } = await new KMSClient({ region }).send(new GetPublicKeyCommand({ KeyId: keyId }));
+const publicKey = PublicKey!.slice(22);
+```
+
+Both KMS signers have `isAvailable()`, which resolves `true` only when KMS reports an ML-DSA-44 signing key whose public key matches the signer's. On AWS it needs `kms:DescribeKey` and `kms:GetPublicKey`.
+
 ### GCP Cloud KMS (ML-DSA-44)
 
 ```typescript
