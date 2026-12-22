@@ -6,11 +6,14 @@ import java.security.MessageDigest
 import java.util.Base64
 
 private val ED25519_SPKI_PREFIX = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
-private val P = BigInteger.TWO.pow(255) - 19.toBigInteger()
-private val L = BigInteger.TWO.pow(252) + BigInteger("27742317777372353535851937790883648493")
+
+// BigInteger.TWO is missing on older Android.
+private val TWO = BigInteger.valueOf(2)
+private val P = TWO.pow(255) - 19.toBigInteger()
+private val L = TWO.pow(252) + BigInteger("27742317777372353535851937790883648493")
 private val D = ((-121665).toBigInteger() * 121666.toBigInteger().modInverse(P)).mod(P)
-private val D2 = (D * BigInteger.TWO).mod(P)
-private val SQRT_M1 = BigInteger.TWO.modPow((P - BigInteger.ONE) / 4.toBigInteger(), P)
+private val D2 = (D * TWO).mod(P)
+private val SQRT_M1 = TWO.modPow((P - BigInteger.ONE) / 4.toBigInteger(), P)
 private val EIGHT = 8.toBigInteger()
 private val IDENTITY = Point(BigInteger.ZERO, BigInteger.ONE)
 private val BASE =
@@ -81,7 +84,7 @@ private fun add(
     val minus = ((a.y - a.x) * (b.y - b.x)).mod(P)
     val plus = ((a.y + a.x) * (b.y + b.x)).mod(P)
     val c = (D2 * a.t * b.t).mod(P)
-    val d = (BigInteger.TWO * a.z * b.z).mod(P)
+    val d = (TWO * a.z * b.z).mod(P)
     val e = plus - minus
     val f = d - c
     val g = d + c
