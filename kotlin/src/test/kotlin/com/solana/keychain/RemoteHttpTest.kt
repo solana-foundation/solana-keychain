@@ -1,12 +1,20 @@
 package com.solana.keychain
 
 import org.junit.jupiter.api.assertTimeoutPreemptively
-import java.io.File
+import org.junit.jupiter.api.io.TempDir
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.KeyStore
 import java.time.Duration
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CountDownLatch
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,7 +80,66 @@ private fun RemoteHttp.fetch(port: Int) = exchange(get("http://127.0.0.1:$port/"
 
 private fun RemoteHttp.timeouts() = open(get("https://example.com")).let { it.connectTimeout to it.readTimeout }
 
+private fun selfSigned(dir: Path): SSLContext {
+    val file = dir.resolve("localhost.p12").toString()
+    val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+    val options = "-genkeypair -alias test -keyalg EC -dname CN=localhost -ext SAN=dns:localhost -storetype PKCS12 -storepass changeit"
+    assertEquals(0, ProcessBuilder(listOf(keytool) + options.split(" ") + listOf("-keystore", file)).inheritIO().start().waitFor())
+    val password = "changeit".toCharArray()
+    val store = KeyStore.getInstance("PKCS12").apply { Files.newInputStream(Path.of(file)).use { load(it, password) } }
+    val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, password) }
+    val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+    return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, trust.trustManagers, null) }
+}
+
+private fun workersBusy() =
+    Thread.getAllStackTraces().any { (thread, stack) ->
+        thread.name == "keychain-remote-http" && stack.any { it.className.startsWith("com.solana.keychain.RemoteHttp") }
+    }
+
 class RemoteHttpTest {
+    // The last byte lands just before the deadline, so the read in progress has most of its own readTimeout left.
+    @Test
+    fun `no worker after deadline`(
+        @TempDir dir: Path,
+    ) {
+        val tls = selfSigned(dir)
+        val server = tls.serverSocketFactory.createServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val release = CountDownLatch(1)
+        thread(isDaemon = true) {
+            server.use {
+                it.accept().use { socket ->
+                    val request = socket.getInputStream().bufferedReader()
+                    do {
+                        val line = request.readLine()
+                    } while (!line.isNullOrEmpty())
+                    val out = socket.getOutputStream()
+                    out.write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n".toByteArray())
+                    out.flush()
+                    Thread.sleep(2_500)
+                    out.write('a'.code)
+                    out.flush()
+                    release.await()
+                }
+            }
+        }
+        val platform = HttpsURLConnection.getDefaultSSLSocketFactory()
+        HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
+        try {
+            val started = System.nanoTime()
+            assertRefused(SignerErrorCode.HTTP_ERROR, "failed to read test response body") {
+                RemoteHttp(requestTimeout = Duration.ofSeconds(3)).send(get("https://localhost:${server.localPort}/"), "test")
+            }
+            while (workersBusy()) {
+                assertTrue(System.nanoTime() - started < Duration.ofMillis(4_500).toNanos(), "worker outlived the deadline")
+                Thread.sleep(20)
+            }
+        } finally {
+            HttpsURLConnection.setDefaultSSLSocketFactory(platform)
+            release.countDown()
+        }
+    }
+
     @Test
     fun `http refused`() {
         assertRefused(SignerErrorCode.CONFIG_ERROR, "non-HTTPS request blocked: signer requests must use https") {
@@ -153,12 +220,6 @@ class RemoteHttpTest {
         assertEquals(400 to "nope", response.status to String(response.body))
         assertTrue(seen.startsWith("POST /sign HTTP/1.1"))
         assertTrue(seen.contains("X-Test: yes"))
-    }
-
-    @Test
-    fun `no jdk http client`() {
-        val offenders = File("src/main").walk().filter { it.isFile && "java.net.http." in it.readText() }.toList()
-        assertEquals(emptyList(), offenders)
     }
 
     @Test

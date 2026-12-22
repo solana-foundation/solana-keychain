@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Socket
 import java.net.URI
 import java.time.Duration
 import java.util.concurrent.Callable
@@ -14,8 +16,10 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 
-const val MAX_RESPONSE_BYTES = 1 shl 20
+internal const val MAX_RESPONSE_BYTES = 1 shl 20
 private const val READ_CHUNK_BYTES = 8192
 private val DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5)
 private val DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(30)
@@ -24,20 +28,20 @@ private val FOLLOWED_REDIRECTS = setOf(301, 302, 303, 307, 308)
 private val WORKERS: ExecutorService =
     Executors.newCachedThreadPool { task -> Thread(task, "keychain-remote-http").apply { isDaemon = true } }
 
-class RemoteRequest(
+internal class RemoteRequest(
     val uri: URI,
     val method: String = "GET",
     val headers: Map<String, String> = emptyMap(),
     val body: ByteArray? = null,
 )
 
-class RemoteResponse(
+internal class RemoteResponse(
     val status: Int,
     val body: ByteArray,
 )
 
 // java.net.http is not on Android, so this stays on HttpURLConnection.
-class RemoteHttp(
+internal class RemoteHttp(
     connectTimeout: Duration = DEFAULT_CONNECT_TIMEOUT,
     requestTimeout: Duration = DEFAULT_REQUEST_TIMEOUT,
 ) {
@@ -76,20 +80,20 @@ class RemoteHttp(
             } catch (e: IOException) {
                 throw SignerError(SignerErrorCode.HTTP_ERROR, "request to $provider api failed", e)
             }
+        val sockets = (connection as? HttpsURLConnection)?.let { SocketTracker(it.sslSocketFactory).also(it::setSSLSocketFactory) }
         val reading = AtomicBoolean(false)
-        // readTimeout bounds one read, not the exchange, and disconnect() cannot be relied on to unblock a read,
-        // so the caller waits on a worker and walks away at the deadline.
+        // readTimeout bounds one read, not the exchange, so the caller waits on a worker and closes its sockets at the deadline.
         val task = WORKERS.submit(Callable { perform(connection, request, provider, deadline, reading) })
         try {
             return task.get(requestTimeout.toNanos(), TimeUnit.NANOSECONDS)
         } catch (e: ExecutionException) {
             throw e.cause as? SignerError ?: SignerError(SignerErrorCode.HTTP_ERROR, "request to $provider api failed", e.cause)
         } catch (e: TimeoutException) {
-            abandon(task, connection)
+            abandon(task, connection, sockets)
             val detail = if (reading.get()) "failed to read $provider response body" else "request to $provider api failed"
             throw SignerError(SignerErrorCode.HTTP_ERROR, detail, e)
         } catch (e: InterruptedException) {
-            abandon(task, connection)
+            abandon(task, connection, sockets)
             Thread.currentThread().interrupt()
             throw SignerError(SignerErrorCode.HTTP_ERROR, "request to $provider api failed", e)
         }
@@ -138,13 +142,75 @@ private fun perform(
     }
 }
 
-// disconnect() can block behind a read in progress, so it never runs on the caller's thread.
+// Closing the socket ends a read in progress at once. disconnect() alone waits for that read, so neither runs on the caller's thread.
 private fun abandon(
     task: Future<*>,
     connection: HttpURLConnection,
+    sockets: SocketTracker?,
 ) {
     task.cancel(true)
-    WORKERS.execute(connection::disconnect)
+    WORKERS.execute {
+        sockets?.close()
+        connection.disconnect()
+    }
+}
+
+// HttpURLConnection does not expose its socket; the factory that opens it does.
+private class SocketTracker(
+    private val factory: SSLSocketFactory,
+) : SSLSocketFactory() {
+    private val opened = mutableListOf<Socket>()
+    private var closed = false
+
+    @Synchronized
+    fun close() {
+        closed = true
+        opened.forEach { runCatching { it.close() } }
+    }
+
+    @Synchronized
+    private fun track(socket: Socket): Socket {
+        opened += socket
+        if (closed) socket.close()
+        return socket
+    }
+
+    override fun getDefaultCipherSuites(): Array<String> = factory.defaultCipherSuites
+
+    override fun getSupportedCipherSuites(): Array<String> = factory.supportedCipherSuites
+
+    override fun createSocket(): Socket = track(factory.createSocket())
+
+    override fun createSocket(
+        socket: Socket,
+        host: String,
+        port: Int,
+        autoClose: Boolean,
+    ): Socket = track(factory.createSocket(socket, host, port, autoClose))
+
+    override fun createSocket(
+        host: String,
+        port: Int,
+    ): Socket = track(factory.createSocket(host, port))
+
+    override fun createSocket(
+        host: String,
+        port: Int,
+        local: InetAddress,
+        localPort: Int,
+    ): Socket = track(factory.createSocket(host, port, local, localPort))
+
+    override fun createSocket(
+        host: InetAddress,
+        port: Int,
+    ): Socket = track(factory.createSocket(host, port))
+
+    override fun createSocket(
+        host: InetAddress,
+        port: Int,
+        local: InetAddress,
+        localPort: Int,
+    ): Socket = track(factory.createSocket(host, port, local, localPort))
 }
 
 private fun hasBody(
@@ -170,7 +236,7 @@ private fun readCapped(
 }
 
 // The provider's response body stays out of the error: it is untrusted and may carry key material.
-fun remoteApiError(
+internal fun remoteApiError(
     opContext: String,
     status: Int,
 ): SignerError = SignerError(SignerErrorCode.REMOTE_API_ERROR, "$opContext failed with status $status")
