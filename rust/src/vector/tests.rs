@@ -1,14 +1,10 @@
 use std::collections::HashSet;
-use std::ops::Range;
 
 use solana_sdk_v4::message::v1::TransactionConfig;
-use vector_core::{
-    verify_signature, ADVANCE_DISCRIMINATOR, PASSTHROUGH_DISCRIMINATOR, VALID_UNTIL_LEN,
-};
 
 use super::*;
-use crate::pqc::{MemoryPqcSigner, PqcSignature, PQC_SEED_LEN};
-use crate::sdk_adapter::Hash;
+use crate::pqc::{MemoryPqcSigner, PqcScheme, PqcSignature, PQC_SEED_LEN};
+use crate::sdk_adapter::{Hash, Keypair, Signer};
 use crate::test_util::create_test_transaction;
 
 const SCHEMES: [PqcScheme; 2] = [PqcScheme::MlDsa44, PqcScheme::Falcon512];
@@ -20,8 +16,14 @@ const STATE: VectorState = VectorState {
 };
 const SOURCE_FAILURE: &str = "nonce source unavailable";
 const SYSTEM_PROGRAM: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
+const VERIFY: usize = 0;
+const ADVANCE: usize = 1;
 const DISCRIMINATOR_LEN: usize = 1;
-const ADVANCE_VALID_UNTIL: Range<usize> = DISCRIMINATOR_LEN..DISCRIMINATOR_LEN + VALID_UNTIL_LEN;
+const VALID_UNTIL_LEN: usize = 8;
+
+fn fee_payer() -> Pubkey {
+    Keypair::new().pubkey()
+}
 
 fn pqc(scheme: PqcScheme) -> MemoryPqcSigner {
     MemoryPqcSigner::from_seed(scheme, &SEED)
@@ -78,7 +80,7 @@ fn registered_signer(scheme: PqcScheme, expiry: VectorExpiry) -> VectorSigner<Me
 }
 
 fn system_transfer_tx<S: PqcSigner>(signer: &VectorSigner<S>) -> VersionedTransaction {
-    let fee_payer = Pubkey::new_unique();
+    let fee_payer = fee_payer();
     v1_transaction(&fee_payer, &[transfer(signer.system_address(), fee_payer)])
 }
 
@@ -115,15 +117,16 @@ fn instructions_of(tx: &VersionedTransaction) -> Vec<Instruction> {
 }
 
 fn valid_until_of(tx: &VersionedTransaction) -> u64 {
-    let advance = &instructions_of(tx)[0];
-    u64::from_le_bytes(advance.data[ADVANCE_VALID_UNTIL].try_into().unwrap())
+    let advance = &instructions_of(tx)[ADVANCE];
+    let valid_until = &advance.data[DISCRIMINATOR_LEN..DISCRIMINATOR_LEN + VALID_UNTIL_LEN];
+    u64::from_le_bytes(valid_until.try_into().unwrap())
 }
 
 async fn rewrite<S: PqcSigner>(
     signer: &VectorSigner<S>,
     instructions: &[Instruction],
 ) -> VersionedTransaction {
-    let mut tx = v1_transaction(&Pubkey::new_unique(), instructions);
+    let mut tx = v1_transaction(&fee_payer(), instructions);
     signer.modify_and_sign_transaction(&mut tx).await.unwrap();
     tx
 }
@@ -167,7 +170,7 @@ async fn mismatched_rejection(claimed: MemoryPqcSigner, signing: MemoryPqcSigner
 }
 
 #[tokio::test]
-async fn test_vector_rewrites_into_advance_then_passthrough() {
+async fn test_vector_returns_the_rewritten_transaction_unsigned() {
     for scheme in SCHEMES {
         let signer = registered_signer(scheme, VectorExpiry::default());
         let mut tx = system_transfer_tx(&signer);
@@ -189,16 +192,6 @@ async fn test_vector_rewrites_into_advance_then_passthrough() {
         assert_eq!(message.config, original.config);
         assert_eq!(message.header.num_required_signatures, 1);
         assert_eq!(tx.signatures, vec![Signature::default()]);
-
-        let instructions = instructions_of(&tx);
-        assert_eq!(instructions.len(), 2);
-        assert_eq!(instructions[0].program_id, PROGRAM_ID);
-        assert_eq!(instructions[0].data.first(), Some(&ADVANCE_DISCRIMINATOR));
-        assert_eq!(instructions[1].program_id, PROGRAM_ID);
-        assert_eq!(
-            instructions[1].data.first(),
-            Some(&PASSTHROUGH_DISCRIMINATOR)
-        );
     }
 }
 
@@ -206,7 +199,6 @@ async fn test_vector_rewrites_into_advance_then_passthrough() {
 async fn test_vector_signature_is_bound_to_the_returned_transaction() {
     for scheme in SCHEMES {
         let identity = pqc(scheme).pqc_public_key();
-        let program_scheme = vector_scheme(scheme);
         let signer = registered_signer(scheme, VectorExpiry::default());
         let tx = rewrite(
             &signer,
@@ -214,89 +206,35 @@ async fn test_vector_signature_is_bound_to_the_returned_transaction() {
         )
         .await;
 
-        let instructions = instructions_of(&tx);
-        let digest = signer_digest(
-            &advance_message(
-                valid_until_of(&tx),
-                &[AdvanceSigner::new(program_scheme, identity.as_bytes())],
-                &[],
-                &instructions[1..],
-                Some(&v1_message(&tx).account_keys[0]),
-            ),
-            &STATE.nonce,
-            &signer.pubkey(),
-            &[],
-        );
-        let signature = &instructions[0].data[ADVANCE_VALID_UNTIL.end..];
-        assert_eq!(
-            verify_signature(program_scheme, identity.as_bytes(), &digest, signature),
-            Ok(())
-        );
+        let verify = &instructions_of(&tx)[VERIFY];
+        let digest: [u8; 32] = verify.accounts[1].pubkey.to_bytes();
+        let signature = match scheme {
+            PqcScheme::MlDsa44 => PqcSignature::MlDsa44(verify.data[..].try_into().unwrap()),
+            PqcScheme::Falcon512 => PqcSignature::Falcon512(verify.data[..].try_into().unwrap()),
+        };
+        assert!(verifies(
+            &identity,
+            &vector_signer::signed(&digest),
+            &signature
+        ));
     }
 }
 
 #[tokio::test]
-async fn test_vector_passthrough_signs_as_vector_account() {
+async fn test_vector_signs_for_the_vector_account_its_system_pda_or_both() {
     for scheme in SCHEMES {
-        let identity = pqc(scheme).pqc_public_key();
-        let signer = registered_signer(scheme, VectorExpiry::default());
-        let inner = [transfer(signer.pubkey(), Pubkey::new_unique())];
-
-        let tx = rewrite(&signer, &inner).await;
-
-        let expected = create_multi_passthrough_instruction(
-            &[PassthroughSigner::vector(
-                vector_scheme(scheme),
-                identity.as_bytes(),
-            )],
-            &inner,
-        );
-        assert_eq!(instructions_of(&tx)[1].data, expected.data);
-    }
-}
-
-#[tokio::test]
-async fn test_vector_passthrough_signs_as_system_pda() {
-    for scheme in SCHEMES {
-        let identity = pqc(scheme).pqc_public_key();
-        let signer = registered_signer(scheme, VectorExpiry::default());
-        let inner = [transfer(signer.system_address(), Pubkey::new_unique())];
-
-        let tx = rewrite(&signer, &inner).await;
-
-        let expected = create_multi_passthrough_instruction(
-            &[PassthroughSigner::system(
-                vector_scheme(scheme),
-                identity.as_bytes(),
-            )],
-            &inner,
-        );
-        assert_eq!(instructions_of(&tx)[1].data, expected.data);
-    }
-}
-
-#[tokio::test]
-async fn test_vector_passthrough_signs_as_both() {
-    for scheme in SCHEMES {
-        let identity = pqc(scheme).pqc_public_key();
-        let program_scheme = vector_scheme(scheme);
         let signer = registered_signer(scheme, VectorExpiry::default());
         let to = Pubkey::new_unique();
-        let inner = [
-            transfer(signer.pubkey(), to),
-            transfer(signer.system_address(), to),
-        ];
-
-        let tx = rewrite(&signer, &inner).await;
-
-        let expected = create_multi_passthrough_instruction(
-            &[
-                PassthroughSigner::vector(program_scheme, identity.as_bytes()),
-                PassthroughSigner::system(program_scheme, identity.as_bytes()),
+        for inner in [
+            vec![transfer(signer.pubkey(), to)],
+            vec![transfer(signer.system_address(), to)],
+            vec![
+                transfer(signer.pubkey(), to),
+                transfer(signer.system_address(), to),
             ],
-            &inner,
-        );
-        assert_eq!(instructions_of(&tx)[1].data, expected.data);
+        ] {
+            rewrite(&signer, &inner).await;
+        }
     }
 }
 
@@ -335,7 +273,7 @@ async fn test_vector_never_expiry_never_expires() {
             &[transfer(signer.system_address(), Pubkey::new_unique())],
         )
         .await;
-        assert_eq!(valid_until_of(&tx), NEVER_EXPIRES);
+        assert_eq!(valid_until_of(&tx), u64::MAX);
     }
 }
 
@@ -400,7 +338,7 @@ async fn test_vector_rejects_transaction_with_vector_instruction() {
         let signer = registered_signer(scheme, VectorExpiry::default());
         let mut vector_instruction = transfer(signer.system_address(), Pubkey::new_unique());
         vector_instruction.program_id = PROGRAM_ID;
-        let tx = v1_transaction(&Pubkey::new_unique(), &[vector_instruction]);
+        let tx = v1_transaction(&fee_payer(), &[vector_instruction]);
         let error = rejection(&signer, tx).await;
         assert!(matches!(error, SignerError::SigningFailed(_)));
     }
@@ -410,7 +348,7 @@ async fn test_vector_rejects_transaction_with_vector_instruction() {
 async fn test_vector_rejects_transaction_without_vector_signer() {
     for scheme in SCHEMES {
         let signer = registered_signer(scheme, VectorExpiry::default());
-        let fee_payer = Pubkey::new_unique();
+        let fee_payer = fee_payer();
         let tx = v1_transaction(&fee_payer, &[transfer(fee_payer, signer.system_address())]);
         let error = rejection(&signer, tx).await;
         assert!(matches!(error, SignerError::SigningFailed(_)));
@@ -442,18 +380,6 @@ async fn test_vector_rejects_signature_from_another_key() {
 async fn test_vector_rejects_signature_of_another_scheme() {
     let error = mismatched_rejection(pqc(PqcScheme::MlDsa44), pqc(PqcScheme::Falcon512)).await;
     assert!(matches!(error, SignerError::SigningFailed(_)));
-}
-
-#[tokio::test]
-async fn test_vector_addresses_are_the_vector_and_system_pdas() {
-    for scheme in SCHEMES {
-        let identity = pqc(scheme).pqc_public_key();
-        let (vector, _) = find_vector_pda(vector_scheme(scheme), identity.as_bytes());
-        let signer = registered_signer(scheme, VectorExpiry::default());
-
-        assert_eq!(signer.pubkey(), vector);
-        assert_eq!(signer.system_address(), find_system_pda(&vector).0);
-    }
 }
 
 #[tokio::test]

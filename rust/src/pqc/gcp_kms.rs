@@ -215,20 +215,19 @@ impl PqcSigner for GcpKmsPqcSigner {
 mod tests {
     use super::*;
     use crate::pqc::PqcScheme;
+    use crate::test_util::pqc::{signed, verify_signature, DIGEST_LEN};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use fips204::ml_dsa_44::{PrivateKey, KG};
     use fips204::traits::{KeyGen, SerDes, Signer};
     use scoped_env::ScopedEnv;
     use serde_json::json;
     use serial_test::serial;
-    use vector_core::{signed, verify_signature, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
     use wiremock::matchers::{any, body_json, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const TEST_KEY_NAME: &str = "projects/test-project/locations/global/keyRings/test-ring/cryptoKeys/test-pqc-key/cryptoKeyVersions/1";
     const SEED: [u8; 32] = [42u8; 32];
     const OTHER_SEED: [u8; 32] = [7u8; 32];
-    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
 
     fn test_keypair(seed: &[u8; 32]) -> ([u8; MLDSA44_PUBLIC_KEY_LEN], PrivateKey) {
         let (pk, sk) = KG::keygen_from_seed(seed);
@@ -368,7 +367,7 @@ mod tests {
 
     #[tokio::test]
     #[serial]
-    async fn sign_pqc_verifies_and_round_trips_with_vector_core() {
+    async fn sign_pqc_verifies_and_round_trips_as_vector_checks() {
         let (_metadata, _env) = setup_metadata_env().await;
         let kms_server = MockServer::start().await;
         let (pk, sk) = test_keypair(&SEED);
@@ -399,7 +398,7 @@ mod tests {
         assert_eq!(signature, PqcSignature::MlDsa44(sig));
         assert_eq!(
             verify_signature(
-                &MLDSA44,
+                PqcScheme::MlDsa44,
                 signer.pqc_public_key().as_bytes(),
                 &digest,
                 signature.as_bytes()

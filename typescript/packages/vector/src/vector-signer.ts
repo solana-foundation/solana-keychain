@@ -1,8 +1,10 @@
+import { prepare, PROGRAM_ID, vector } from '@blueshift-gg/vector';
 import { falcon512padded } from '@noble/post-quantum/falcon.js';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import type { Address } from '@solana/addresses';
 import type { ReadonlyUint8Array } from '@solana/codecs-core';
-import { isSignerRole } from '@solana/instructions';
+import { fromLegacyTransactionInstruction } from '@solana/compat';
+import { type Instruction, isSignerRole, isWritableRole } from '@solana/instructions';
 import { SignerErrorCode, type SolanaModifyingSigner, throwSignerError } from '@solana/keychain-core';
 import type { PqcPublicKey, PqcScheme } from '@solana/keychain-pqc';
 import type { TransactionModifyingSignerConfig } from '@solana/signers';
@@ -19,21 +21,9 @@ import {
     type TransactionWithinSizeLimit,
     type TransactionWithLifetime,
 } from '@solana/transactions';
+import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 
-import {
-    advanceDigest,
-    createAdvanceInstruction,
-    createPassthroughInstruction,
-    findSystemPda,
-    findVectorPda,
-    NEVER_EXPIRES,
-    NONCE_LEN,
-    type PassthroughSigner,
-    signedMessage,
-    VECTOR_PROGRAM_ADDRESS,
-    type VectorInstruction,
-    vectorScheme,
-} from './program.js';
+import { vectorKey } from './keys.js';
 import {
     DEFAULT_VALID_FOR_SLOTS,
     type VectorExpiry,
@@ -41,6 +31,12 @@ import {
     type VectorSignerConfig,
     type VectorState,
 } from './types.js';
+
+export const VECTOR_PROGRAM_ADDRESS: Address = /* @__PURE__ */ PROGRAM_ID.toBase58();
+const NEVER_EXPIRES = 2n ** 64n - 1n;
+const NONCE_LEN = 32;
+
+type VectorInstruction = Required<Pick<Instruction, 'accounts' | 'data' | 'programAddress'>>;
 
 type InputTransaction = Transaction | (Transaction & TransactionWithLifetime);
 type RewrittenTransaction = Transaction & TransactionWithinSizeLimit & TransactionWithLifetime;
@@ -58,6 +54,33 @@ function isU64(value: unknown): value is bigint {
 
 function bytesEqual(a: ReadonlyUint8Array, b: ReadonlyUint8Array): boolean {
     return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
+function toLegacyInstruction({ accounts, data, programAddress }: VectorInstruction): TransactionInstruction {
+    return new TransactionInstruction({
+        data: Uint8Array.from(data),
+        keys: accounts.map(({ address, role }) => ({
+            isSigner: isSignerRole(role),
+            isWritable: isWritableRole(role),
+            pubkey: new PublicKey(address),
+        })),
+        programId: new PublicKey(programAddress),
+    });
+}
+
+function sameInstructions(placed: readonly VectorInstruction[], signed: readonly Instruction[]): boolean {
+    return (
+        placed.length === signed.length &&
+        placed.every((instruction, index) => {
+            const other = signed[index]!;
+            return (
+                instruction.programAddress === other.programAddress &&
+                bytesEqual(instruction.data, other.data ?? new Uint8Array()) &&
+                instruction.accounts.length === (other.accounts?.length ?? 0) &&
+                instruction.accounts.every((meta, i) => meta.address === other.accounts?.[i]?.address)
+            );
+        })
+    );
 }
 
 function verifies(
@@ -155,12 +178,16 @@ function assertIsVectorState(state: VectorState): void {
  * @throws {SignerError} `SIGNER_INVALID_PUBLIC_KEY` when the key is not one Vector supports,
  * and `SIGNER_CONFIG_ERROR` when `expiry.validForSlots` is not a `u64` bigint.
  */
-export async function createVectorSigner<TScheme extends PqcScheme>(
+export function createVectorSigner<TScheme extends PqcScheme>(
     config: VectorSignerConfig<TScheme>,
 ): Promise<VectorSigner> {
+    return Promise.resolve().then(() => buildVectorSigner(config));
+}
+
+function buildVectorSigner<TScheme extends PqcScheme>(config: VectorSignerConfig<TScheme>): VectorSigner {
     const identity: PqcPublicKey = config.signer.pqcPublicKey();
-    const scheme = vectorScheme(identity.scheme);
-    if (!scheme || !(identity.bytes instanceof Uint8Array) || identity.bytes.length !== scheme.identityLen) {
+    const key = vectorKey(identity);
+    if (!key) {
         return throwSignerError(SignerErrorCode.INVALID_PUBLIC_KEY, {
             message: 'Vector does not support this PQC public key',
         });
@@ -173,9 +200,9 @@ export async function createVectorSigner<TScheme extends PqcScheme>(
         });
     }
 
-    const { signatureLen } = scheme;
-    const vector = await findVectorPda(scheme, identity.bytes);
-    const system = await findSystemPda(vector);
+    const account = vector(key);
+    const vectorAddress = account.address.toBase58();
+    const system = account.systemAddress.toBase58();
     const rewritten = new WeakSet<Transaction>();
 
     async function rewriteAndSign(
@@ -184,7 +211,7 @@ export async function createVectorSigner<TScheme extends PqcScheme>(
     ): Promise<RewrittenTransaction> {
         const { instructions, lifetimeToken, message } = readV1Message(transaction.messageBytes);
         const feePayer = message.feePayer.address;
-        if (feePayer === vector || feePayer === system) {
+        if (feePayer === vectorAddress || feePayer === system) {
             rejected('the fee payer cannot be the Vector account or its system PDA');
         }
         if (instructions.some(instruction => instruction.programAddress === VECTOR_PROGRAM_ADDRESS)) {
@@ -194,42 +221,51 @@ export async function createVectorSigner<TScheme extends PqcScheme>(
             instructions.some(instruction =>
                 instruction.accounts.some(meta => meta.address === address && isSignerRole(meta.role)),
             );
-        const passthroughSigners: PassthroughSigner[] = [
-            ...(signsAs(vector) ? [{ address: vector, system: false }] : []),
-            ...(signsAs(system) ? [{ address: system, system: true }] : []),
-        ];
-        if (passthroughSigners.length === 0) {
+        if (!signsAs(vectorAddress) && !signsAs(system)) {
             rejected('neither the Vector account nor its system PDA signs any instruction');
         }
 
-        const state = await config.nonceSource(vector, { abortSignal });
+        const state = await config.nonceSource(vectorAddress, { abortSignal });
         abortSignal?.throwIfAborted();
         assertIsVectorState(state);
         const validUntil = resolveValidUntil(validForSlots, state.slot);
 
-        const passthrough = createPassthroughInstruction(vector, passthroughSigners, instructions);
-        const digest = await advanceDigest({
-            feePayer,
-            nonce: state.nonce,
-            passthrough,
-            signatureLen,
-            validUntil,
-            vector,
-        });
-        const signature = await config.signer.signPqc(signedMessage(digest));
+        let prepared;
+        try {
+            prepared = prepare({
+                feePayer: new PublicKey(feePayer),
+                instructions: instructions.map(toLegacyInstruction),
+                signers: [account.at(Uint8Array.from(state.nonce))],
+                validUntil,
+            });
+        } catch (error) {
+            return rejected(error instanceof Error ? error.message : 'the transaction cannot be prepared', error);
+        }
+        const [signedMessage] = prepared.messages;
+        const signature = await config.signer.signPqc(signedMessage!);
         abortSignal?.throwIfAborted();
-        if (signature.scheme !== identity.scheme || signature.bytes.length !== signatureLen) {
+        if (signature.scheme !== identity.scheme) {
             throwSignerError(SignerErrorCode.SIGNING_FAILED, {
                 message: 'PQC signer returned a signature of another scheme',
             });
         }
-        const advance = createAdvanceInstruction(vector, validUntil, signature.bytes);
+        if (!verifies(identity.scheme, signature.bytes, signedMessage!, identity.bytes)) {
+            throwSignerError(SignerErrorCode.SIGNING_FAILED, {
+                message: 'Vector signature does not verify against the PQC public key',
+            });
+        }
+        let wrapped;
+        try {
+            wrapped = prepared.finish([Uint8Array.from(signature.bytes)]).map(fromLegacyTransactionInstruction);
+        } catch (error) {
+            return rejected(error instanceof Error ? error.message : 'the signature does not fit', error);
+        }
 
         let compiled;
         try {
             compiled = compileTransaction({
                 ...message,
-                instructions: [advance, passthrough],
+                instructions: wrapped,
                 lifetimeConstraint: {
                     blockhash: lifetimeToken as TransactionBlockhashLifetime['blockhash'],
                     lastValidBlockHeight: NEVER_EXPIRES,
@@ -238,32 +274,8 @@ export async function createVectorSigner<TScheme extends PqcScheme>(
         } catch (error) {
             return rejected('the rewritten transaction does not compile', error);
         }
-
-        const placed = readV1Message(compiled.messageBytes);
-        const [placedAdvance, placedPassthrough] = placed.instructions;
-        if (placed.instructions.length !== 2 || !placedAdvance || !placedPassthrough) {
-            return rejected('the rewritten transaction has an unexpected shape');
-        }
-        const sameAdvance =
-            placedAdvance.programAddress === VECTOR_PROGRAM_ADDRESS &&
-            bytesEqual(placedAdvance.data, advance.data) &&
-            placedAdvance.accounts.length === advance.accounts.length &&
-            placedAdvance.accounts.every((meta, index) => meta.address === advance.accounts[index]?.address);
-        if (!sameAdvance) {
-            rejected('the rewritten Advance differs from the signed one');
-        }
-        const placedDigest = await advanceDigest({
-            feePayer: placed.message.feePayer.address,
-            nonce: state.nonce,
-            passthrough: placedPassthrough,
-            signatureLen,
-            validUntil,
-            vector,
-        });
-        if (!verifies(identity.scheme, signature.bytes, signedMessage(placedDigest), identity.bytes)) {
-            throwSignerError(SignerErrorCode.SIGNING_FAILED, {
-                message: 'Vector signature does not verify over the rewritten transaction',
-            });
+        if (!sameInstructions(readV1Message(compiled.messageBytes).instructions, wrapped)) {
+            rejected('the rewritten transaction differs from the signed instructions');
         }
 
         const result = Object.freeze({
@@ -307,7 +319,7 @@ export async function createVectorSigner<TScheme extends PqcScheme>(
         modifyAndSignTransactions,
     });
     return Object.freeze({
-        address: vector,
+        address: vectorAddress,
         isAvailable,
         modifyAndSignTransactions,
         systemAddress: system,

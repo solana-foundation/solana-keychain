@@ -9,15 +9,14 @@ mod tests {
 
     use dotenvy::dotenv;
     use solana_sdk_v4::message::v1::{Message as V1Message, TransactionConfig};
-    use vector_core::{
-        advance_vector_digest, create_advance_instruction, create_close_subinstruction,
-        create_initialize_instructions, create_passthrough_instruction, signed, VectorAccount,
-    };
+    use vector_falcon512::Falcon512;
+    use vector_mldsa44::MlDsa44;
+    use vector_signer::{create_close_instruction, prepare, Account, Options, VectorAccount};
 
     use super::*;
     use crate::error::SignerError;
     use crate::memory::MemorySigner;
-    use crate::pqc::{MemoryPqcSigner, PqcScheme};
+    use crate::pqc::{MemoryPqcSigner, PqcPublicKey, PqcScheme};
     use crate::sdk_adapter::{
         AccountMeta, Instruction, Pubkey, Signature, VersionedMessage, VersionedTransaction,
     };
@@ -27,8 +26,7 @@ mod tests {
     use crate::traits::{ModifyingSigner, PqcSigner, SolanaSigner, TransactionSigner};
     use crate::transaction_util::TransactionUtil;
     use crate::vector::{
-        vector_scheme, VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConfig,
-        VectorState,
+        VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConfig, VectorState,
     };
 
     const DEFAULT_RPC_URL: &str = "https://api.devnet.solana.com";
@@ -50,10 +48,10 @@ mod tests {
                 .await
                 .map_err(|error| SignerError::remote_api(error.to_string()))?;
             let data = data.ok_or_else(|| SignerError::remote_api("Vector account missing"))?;
-            let header = VectorAccount::header(&data)
+            let account = VectorAccount::load_unchecked(&data)
                 .map_err(|_| SignerError::remote_api("Vector account header invalid"))?;
             Ok(VectorState {
-                nonce: header.nonce,
+                nonce: account.nonce,
                 slot,
             })
         }
@@ -141,15 +139,22 @@ mod tests {
             expiry: VectorExpiry::default(),
         })
         .unwrap();
-        let scheme = vector_scheme(identity.scheme());
         let vector = signer.pubkey();
         let system = signer.system_address();
-
-        let mut setup = create_initialize_instructions(&payer, scheme, identity.as_bytes());
+        let mut setup = match &identity {
+            PqcPublicKey::MlDsa44(key) => Account::new(MlDsa44::new(*key)).initialize(&payer),
+            PqcPublicKey::Falcon512(key) => {
+                Account::new(Falcon512::try_from(key).unwrap()).initialize(&payer)
+            }
+        }
+        .unwrap();
         setup.push(system_transfer(payer, system, SYSTEM_PDA_FUNDING));
         let tx = v1_transaction(&rpc_url, &payer, &setup).await;
         pay_and_land(&rpc_url, &fee_payer, tx).await;
-        let initial_nonce = wait_for_account(&source, &vector, |nonce| nonce.is_some()).await;
+        let initial_nonce = wait_for_account(&source, &vector, |nonce| {
+            nonce.is_some_and(|nonce| nonce != [0; 32])
+        })
+        .await;
 
         let mut tx = v1_transaction(
             &rpc_url,
@@ -165,26 +170,26 @@ mod tests {
         })
         .await
         .unwrap();
-        let close = create_passthrough_instruction(
-            scheme,
-            identity.as_bytes(),
-            &[create_close_subinstruction(
-                scheme,
-                identity.as_bytes(),
-                &payer,
-            )],
-        );
-        let digest = advance_vector_digest(
-            scheme,
-            &nonce,
-            identity.as_bytes(),
-            &[],
-            std::slice::from_ref(&close),
-            Some(&payer),
-        );
-        let signature = pqc.sign_pqc(&signed(&digest)).await.unwrap();
-        let advance = create_advance_instruction(scheme, identity.as_bytes(), signature.as_bytes());
-        let tx = v1_transaction(&rpc_url, &payer, &[advance, close]).await;
+        let approval = match &identity {
+            PqcPublicKey::MlDsa44(key) => Account::new(MlDsa44::new(*key)).at(nonce, ()),
+            PqcPublicKey::Falcon512(key) => {
+                Account::new(Falcon512::try_from(key).unwrap()).at(nonce, ())
+            }
+        };
+        let prepared = prepare(
+            &[approval],
+            &payer,
+            &[create_close_instruction(&vector, &payer)],
+            &Options {
+                before: &[],
+                after: &[],
+                valid_until: u64::MAX,
+            },
+        )
+        .unwrap();
+        let signature = pqc.sign_pqc(&prepared.messages[0]).await.unwrap();
+        let close = prepared.finish(&[signature.as_bytes()]).unwrap();
+        let tx = v1_transaction(&rpc_url, &payer, &close).await;
         pay_and_land(&rpc_url, &fee_payer, tx).await;
 
         wait_for_account(&source, &vector, |nonce| nonce.is_none()).await;
