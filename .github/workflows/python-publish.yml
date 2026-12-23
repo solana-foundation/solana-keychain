@@ -30,9 +30,9 @@ jobs:
       - name: Guard allowed source branch for release publish
         run: |
           case "${{ github.ref }}" in
-            refs/heads/main|refs/heads/hotfix/*) ;;
+            refs/heads/main|refs/heads/hotfix/*|refs/tags/python-v*) ;;
             *)
-              echo "::error::Publish Python Package must be run from main or hotfix/*. Current ref: ${{ github.ref }}"
+              echo "::error::Publish Python Package must be run from main, hotfix/* or a release tag. Current ref: ${{ github.ref }}"
               exit 1
               ;;
           esac
@@ -64,12 +64,14 @@ jobs:
         id: version
         run: |
           VERSION=$(python -c "import tomllib,pathlib;print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
+          PYPI_VERSION=$(python -c "import sys;from packaging.version import Version;print(Version(sys.argv[1]))" "$VERSION")
           echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "pypi_version=$PYPI_VERSION" >> $GITHUB_OUTPUT
           echo "solana-keychain v$VERSION"
 
       - name: Check version is not already on PyPI
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          VERSION="${{ steps.version.outputs.pypi_version }}"
           STATUS=$(curl -sS -o /dev/null -w '%{http_code}' \
             "https://pypi.org/pypi/solana-keychain/${VERSION}/json")
           case "$STATUS" in
@@ -88,7 +90,7 @@ jobs:
         id: prerelease
         run: |
           # PEP 440 pre-release segments: a1, b2, rc3, .dev4
-          if [[ "${{ steps.version.outputs.version }}" =~ (a|b|rc|\.dev)[0-9]+$ ]]; then
+          if [[ "${{ steps.version.outputs.pypi_version }}" =~ (a|b|rc|\.dev)[0-9]+$ ]]; then
             echo "is_prerelease=true" >> $GITHUB_OUTPUT
             echo "Pre-release version detected"
           else
@@ -174,7 +176,7 @@ jobs:
               repo: context.repo.repo,
               tag_name: tagName,
               name: `solana-keychain (Python) v${version}`,
-              body: `**PyPI:** https://pypi.org/project/solana-keychain/${version}/\n\n${notes.data.body}`,
+              body: `**PyPI:** https://pypi.org/project/solana-keychain/${{ steps.version.outputs.pypi_version }}/\n\n${notes.data.body}`,
               draft: false,
               prerelease: '${{ steps.prerelease.outputs.is_prerelease }}' === 'true',
             });
@@ -190,7 +192,7 @@ jobs:
           echo "**Tag**: \`python-v${{ steps.version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ github.event.inputs.publish-to-pypi }}" == "true" ]; then
-            echo "Published to PyPI: https://pypi.org/project/solana-keychain/${{ steps.version.outputs.version }}/" >> $GITHUB_STEP_SUMMARY
+            echo "Published to PyPI: https://pypi.org/project/solana-keychain/${{ steps.version.outputs.pypi_version }}/" >> $GITHUB_STEP_SUMMARY
           else
             echo "Skipped PyPI publish" >> $GITHUB_STEP_SUMMARY
           fi

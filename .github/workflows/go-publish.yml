@@ -33,9 +33,9 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           case "$REF" in
-            refs/heads/main|refs/heads/hotfix/*) ;;
+            refs/heads/main|refs/heads/hotfix/*|refs/tags/go-v*) ;;
             *)
-              echo "::error::Publish Go Modules must be run from main or hotfix/*. Current ref: $REF"
+              echo "::error::Publish Go Modules must be run from main, hotfix/* or a release tag. Current ref: $REF"
               exit 1
               ;;
           esac

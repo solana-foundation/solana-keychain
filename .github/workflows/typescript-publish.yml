@@ -77,9 +77,9 @@ jobs:
       - name: Fail if workflow_dispatch is not on an allowed branch
         run: |
           case "${{ github.ref }}" in
-            refs/heads/main|refs/heads/hotfix/*) ;;
+            refs/heads/main|refs/heads/hotfix/*|refs/tags/ts-keychain-v*) ;;
             *)
-              echo "::error::Publish TypeScript Packages must be run from main or hotfix/*. Current ref: ${{ github.ref }}"
+              echo "::error::Publish TypeScript Packages must be run from main, hotfix/* or a release tag. Current ref: ${{ github.ref }}"
               exit 1
               ;;
           esac
@@ -291,6 +291,7 @@ jobs:
           git push origin "$TAG" 2>/dev/null || echo "· tag already pushed"
 
       - name: Pre-flight - npm publish dry-run for all targets
+        id: preflight
         if: ${{ github.event.inputs.publish-to-npm == 'true' }}
         working-directory: typescript
         run: |
@@ -305,6 +306,7 @@ jobs:
           NPM_TAG="${{ steps.prerelease.outputs.npm_tag }}"
           FAILED=0
           FAILED_PKGS=""
+          TO_PUBLISH=""
 
           for pkg in ${{ steps.targets.outputs.packages }}; do
             if [ "$pkg" = "keychain" ]; then
@@ -334,9 +336,7 @@ jobs:
               continue
             fi
             if [ "$NPM_RC" -eq 0 ] && [ -n "$NPM_OUT" ]; then
-              echo "  ✗ ${NPM_NAME}@${VERSION} already published — bump version or drop from targets"
-              FAILED=1
-              FAILED_PKGS="${FAILED_PKGS} ${pkg}(already-published)"
+              echo "::warning::${NPM_NAME}@${VERSION} is already on npm and will not be published again"
               continue
             fi
 
@@ -349,7 +349,9 @@ jobs:
               continue
             fi
             echo "  ✓ ${NPM_NAME}@${VERSION}"
+            TO_PUBLISH="${TO_PUBLISH} ${pkg}"
           done
+          echo "packages=${TO_PUBLISH}" >> $GITHUB_OUTPUT
 
           echo ""
           if [ "$FAILED" -eq 1 ]; then
@@ -368,7 +370,7 @@ jobs:
           NPM_TAG="${{ steps.prerelease.outputs.npm_tag }}"
           PUBLISHED=0
 
-          for pkg in ${{ steps.targets.outputs.packages }}; do
+          for pkg in ${{ steps.preflight.outputs.packages }}; do
             if [ "$pkg" = "keychain" ]; then
               TARBALL=".npm-pack/solana-keychain-${VERSION}.tgz"
             else

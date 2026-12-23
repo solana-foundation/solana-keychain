@@ -426,48 +426,12 @@ branch-info:
     @echo "  hotfix/*            → Urgent fixes from deployed stable tag"
     @echo ""
     @echo "Releasing:"
-    @echo "  Stable/Beta/RC: checkout main, run 'just release'"
-    @echo "  Pre-release versions use semver suffixes (e.g. 2.3.0-beta.1)"
-    @echo "  Hotfix: run 'just hotfix' from deployed stable tag, then run 'just release' from hotfix/*"
-
-# Prepare a new release (run from main or hotfix/*; use semver pre-release suffixes for beta/rc)
-[confirm("Start release process?")]
-[working-directory: 'rust']
-release: _check-release-tools
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    current_branch=$(git rev-parse --abbrev-ref HEAD)
-    case "$current_branch" in
-        main|hotfix/*) ;;
-        *)
-            echo "Error: Releases must be prepared from main or hotfix/* (current branch: $current_branch)"
-            exit 1
-            ;;
-    esac
-
-    current_version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
-    echo "Current version: ${current_version}"
-
-    read -p "New version: " version
-    [ -z "$version" ] && { echo "Version required"; exit 1; }
-
-    echo "Updating to $version..."
-    cargo set-version "$version"
-
-    git add Cargo.toml
-
-    echo ""
-    echo "Release prepared! Next steps:"
-    echo "  1. git commit -m 'chore: release v$version'"
-    echo "  2. git push origin HEAD"
-    if [[ "$current_branch" == hotfix/* ]]; then
-        echo "  3. Trigger 'Publish Rust Crate' workflow from this hotfix branch"
-        echo "  4. Trigger 'Publish TypeScript Packages' workflow from this hotfix branch (if needed)"
-        echo "  5. Merge hotfix back to main"
-    else
-        echo "  3. Trigger 'Publish Rust Crate' workflow from main"
-    fi
+    @echo "  Merge the release PR that Release Please keeps open, then approve the publish run"
+    @echo "  Release created but no publish run started: gh workflow run <language>-publish.yml --ref <release tag>"
+    @echo "    (set create-github-release=false; Go also needs version=X.Y.Z)"
+    @echo "  Betas: set 'prerelease' to true in release-please-config.json, back to false for stable"
+    @echo "  Go major versions: update the /vN module path suffixes by hand first"
+    @echo "  Hotfix: run 'just hotfix' from deployed stable tag"
 
 # Start a hotfix branch from a deployed stable tag
 hotfix name='' base_tag='':
@@ -533,89 +497,21 @@ hotfix name='' base_tag='':
         fi
     fi
 
+    if ! git cat-file -e "$base_tag:release-please-config.json" 2>/dev/null; then
+        echo ""
+        echo "$base_tag predates Release Please. After committing the fix on $branch_name:"
+        echo "  1. Bump versions with that branch's own release steps (.claude/skills/release), commit and push"
+        echo "  2. Run the publish workflows from $branch_name"
+        echo "  3. Cherry-pick only the fix to main, not the release commit"
+        exit 0
+    fi
+
     echo ""
     echo "Next steps:"
     echo "  1. Apply your hotfix commits on $branch_name"
-    echo "  2. Run 'just release' (and 'just release-ts' if needed) on $branch_name"
-    echo "  3. Commit and push $branch_name"
-    echo "  4. Trigger publish workflows from $branch_name"
-    echo "  5. Merge $branch_name back to main"
-
-# Bump TypeScript package versions and prepare for release (run from main or hotfix/*)
-[confirm("This will bump all TypeScript package versions. Continue?")]
-[working-directory: 'typescript']
-release-ts: _check-ts-release
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    current_branch=$(git rev-parse --abbrev-ref HEAD)
-    case "$current_branch" in
-        main|hotfix/*) ;;
-        *)
-            echo "Error: TypeScript releases must be prepared from main or hotfix/* (current branch: $current_branch)"
-            exit 1
-            ;;
-    esac
-
-    current_version=$(node -p "require('./packages/keychain/package.json').version")
-    echo "Current version: ${current_version}"
-
-    read -p "New version: " version
-    [ -z "$version" ] && { echo "Version required"; exit 1; }
-
-    echo "Updating to $version..."
-
-    # Update version in all packages
-    PACKAGES="core aws-kms cdp dfns fireblocks fordefi gcp-kms memory openfort para privy turnkey utila vault keychain kit-plugin test-utils crossmint"
-    for pkg in $PACKAGES; do
-        echo "  Updating packages/${pkg}..."
-        cd packages/${pkg}
-        npm version "$version" --no-git-tag-version
-        cd ../..
-    done
-
-    # Update root workspace version
-    npm version "$version" --no-git-tag-version
-
-    git add .
-
-    echo ""
-    echo "==> Checking npm registry for each target package..."
-    MISSING=""
-    for pkg in $PACKAGES; do
-        [ "$pkg" = "test-utils" ] && continue
-        if [ "$pkg" = "keychain" ]; then NPM_NAME="@solana/keychain"
-        else NPM_NAME="@solana/keychain-$pkg"; fi
-        if npm view "$NPM_NAME" version >/dev/null 2>&1; then
-            echo "  [ok] $NPM_NAME exists on npm"
-        else
-            echo "  [warn] $NPM_NAME not found on npm — needs first-publish by an org maintainer"
-            MISSING="$MISSING $NPM_NAME"
-        fi
-    done
-    if [ -n "$MISSING" ]; then
-        echo ""
-        echo "==> WARNING: the following packages need a manual first-publish before CI can publish them:"
-        echo "   $MISSING"
-        echo ""
-        echo "   For each, after building the workspace:"
-        echo "     cd typescript/packages/<name> && npm publish --access public"
-        echo "   Then verify with 'npm view <NPM_NAME>' before triggering CI."
-        echo ""
-        read -p "Continue with version bump anyway? [y/N] " ok
-        [[ "$ok" =~ ^[Yy]$ ]] || exit 1
-    fi
-
-    echo ""
-    echo "TypeScript release prepared! Next steps:"
-    echo "  1. git commit -m 'chore(ts): release v$version'"
-    echo "  2. git push origin HEAD"
-    if [[ "$current_branch" == hotfix/* ]]; then
-        echo "  3. Trigger 'Publish TypeScript Packages' workflow from this hotfix branch"
-        echo "  4. Merge hotfix back to main"
-    else
-        echo "  3. Trigger 'Publish TypeScript Packages' workflow in GitHub Actions"
-    fi
+    echo "  2. Push; Release Please opens release PRs against $branch_name"
+    echo "  3. Merge the release PR, then approve the publish run"
+    echo "  4. Cherry-pick only the fix to main, not the release commit"
 
 # Trigger TypeScript publish workflow and watch until it finishes.
 # Pass a single package name, or "all" (default). For partial recovery,
@@ -648,44 +544,3 @@ publish-ts package="all" branch="":
     done
     echo "==> Watching run $run_id (https://github.com/solana-foundation/solana-keychain/actions/runs/$run_id)"
     gh run watch "$run_id" --exit-status
-
-[private]
-_check-ts-release:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ -n "$(git status --porcelain)" ]; then
-        echo "Error: Working directory not clean"
-        exit 1
-    fi
-
-[private]
-_check-release-tools:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ -n "$(git status --porcelain)" ]; then
-        echo "Error: Working directory not clean"
-        exit 1
-    fi
-    command -v cargo-set-version >/dev/null || { echo "Install: cargo install cargo-edit"; exit 1; }
-
-# Prepare the Go signer modules for publishing: after tagging and pushing
-# go/core/{{version}} and go/testutils/{{version}}, this drops the in-repo
-# replace directives and pins the real released versions (replace directives
-# are ignored when a module is consumed as a dependency, so a module is only
-# publishable once its requires resolve on the proxy). Tag the signer modules
-# after committing the result.
-[working-directory: 'go']
-go-release-prep version:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for mod in signers/*/go.mod; do
-        dir=$(dirname "$mod")
-        echo "==> $dir"
-        (cd "$dir" && \
-            go mod edit \
-                -dropreplace=github.com/solana-foundation/solana-keychain/go/core/v2 \
-                -dropreplace=github.com/solana-foundation/solana-keychain/go/testutils/v2 \
-                -require=github.com/solana-foundation/solana-keychain/go/core/v2@{{version}} \
-                -require=github.com/solana-foundation/solana-keychain/go/testutils/v2@{{version}} && \
-            go mod tidy)
-    done
