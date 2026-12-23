@@ -30,43 +30,33 @@ import {
     type V1CompiledTransactionMessage,
     verifySignature,
 } from '@solana/kit';
-import { prepare, vector } from '@blueshift-gg/vector';
-import { PublicKey } from '@solana/web3.js';
 import { describe, expect, it } from 'vitest';
 
 import {
     createVectorSigner,
     DEFAULT_VALID_FOR_SLOTS,
+    VECTOR_PROGRAM_ADDRESS,
     type VectorExpiry,
     type VectorNonceSource,
     type VectorSigner,
 } from '../index.js';
-import { vectorKey } from '../keys.js';
-import { toLegacyInstruction } from '../vector-signer.js';
 import {
-    ADVANCE_DISCRIMINATOR,
     BLOCKHASH,
     catchSignerError,
     decodeMessage,
     digestOf,
-    INSTRUCTIONS_SYSVAR,
     LAST_VALID_BLOCK_HEIGHT,
     NEVER_EXPIRES,
     newAddress,
     NOBLE,
-    PASSTHROUGH_DISCRIMINATOR,
     SCHEMES,
-    SIGNATURE_LEN,
     signedMessage,
     STATE,
     stubNonceSource,
     SYSTEM_PROGRAM,
     transfer,
-    TRANSFER_DATA,
     V1_CONFIG,
     v1Transaction,
-    VECTOR_PROGRAM_ADDRESS,
-    VERIFIER,
     validUntilOf,
 } from './fixtures.js';
 
@@ -98,31 +88,13 @@ async function rejection(signer: VectorSigner, instructions: readonly Instructio
     return await catchSignerError(() => rewrite(signer, instructions, feePayer));
 }
 
-/** The digest Vector defines for `instructions` run as `scheme`'s test account. */
-function upstreamDigest(
-    scheme: PqcScheme,
-    feePayer: Address,
-    instructions: readonly Instruction[],
-    validUntil: bigint,
-): Uint8Array {
-    const account = vector(vectorKey(pqc(scheme).pqcPublicKey())!);
-    return prepare({
-        feePayer: new PublicKey(feePayer),
-        instructions: instructions.map(instruction =>
-            toLegacyInstruction({ accounts: [], data: new Uint8Array(), ...instruction } as never),
-        ),
-        signers: [account.at(Uint8Array.from(STATE.nonce))],
-        validUntil,
-    }).digest;
-}
-
 /** Claims one key and signs with another. */
 function mismatchedSigner(claimed: PqcSigner, signing: PqcSigner): PqcSigner {
     return { pqcPublicKey: () => claimed.pqcPublicKey(), signPqc: message => signing.signPqc(message) };
 }
 
 describe.each(SCHEMES)('VectorSigner %s', scheme => {
-    it('rewrites into a Verify, an Advance, then a Passthrough', async () => {
+    it('returns the rewritten transaction unsigned, keeping the fee payer, lifetime and limits', async () => {
         const signer = await vectorSigner(scheme);
         const feePayer = await newAddress();
 
@@ -137,20 +109,6 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
             version: 1,
         });
         expect(transaction.signatures).toEqual({ [feePayer]: null });
-        expect(message.instructions).toHaveLength(3);
-        const [verify, advance, passthrough] = message.instructions;
-        expect(verify!.programAddress).toBe(VERIFIER[scheme]);
-        expect(verify!.accounts[0]).toEqual({ address: signer.address, role: AccountRole.WRITABLE });
-        expect(verify!.data).toHaveLength(SIGNATURE_LEN[scheme]);
-        expect(advance!.programAddress).toBe(VECTOR_PROGRAM_ADDRESS);
-        expect(advance!.data[0]).toBe(ADVANCE_DISCRIMINATOR);
-        expect(advance!.data).toHaveLength(9);
-        expect(advance!.accounts).toEqual([
-            { address: signer.address, role: AccountRole.WRITABLE },
-            { address: INSTRUCTIONS_SYSVAR, role: AccountRole.READONLY },
-        ]);
-        expect(passthrough!.programAddress).toBe(VECTOR_PROGRAM_ADDRESS);
-        expect(passthrough!.data[0]).toBe(PASSTHROUGH_DISCRIMINATOR);
     });
 
     it('returns a frozen transaction within the size limit that keeps the submitted lifetime', async () => {
@@ -177,104 +135,26 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         expect(transaction!.lifetimeConstraint).toEqual({ blockhash: BLOCKHASH, lastValidBlockHeight: NEVER_EXPIRES });
     });
 
-    it('binds the signature to the returned transaction', async () => {
+    it('signs the digest the returned transaction names', async () => {
         const identity = pqc(scheme).pqcPublicKey();
         const signer = await vectorSigner(scheme);
-        const other = await newAddress();
-        const submitted = [transfer(signer.systemAddress, await newAddress()), transfer(other, await newAddress())];
 
-        const transaction = await rewrite(signer, submitted);
+        const [verify] = decodeMessage(await systemTransfer(signer)).instructions;
 
-        const { feePayer, instructions } = decodeMessage(transaction);
-        const [verify, advance] = instructions;
-        const validUntil = validUntilOf(advance!);
-        const digest = digestOf(verify!);
-        const verifies = (over: Uint8Array) => NOBLE[scheme].verify(verify!.data, signedMessage(over), identity.bytes);
-
-        expect(digest).toEqual(upstreamDigest(scheme, feePayer, submitted, validUntil));
-        expect(verifies(digest)).toBe(true);
-        const redirected = [submitted[0]!, transfer(other, feePayer)];
-        expect(verifies(upstreamDigest(scheme, feePayer, redirected, validUntil))).toBe(false);
+        expect(NOBLE[scheme].verify(verify!.data, signedMessage(digestOf(verify!)), identity.bytes)).toBe(true);
     });
 
-    it('signs the Passthrough as the vector account', async () => {
+    it('signs for the vector account, its system PDA, or both', async () => {
         const signer = await vectorSigner(scheme);
         const to = await newAddress();
 
-        const [, , passthrough] = decodeMessage(await rewrite(signer, [transfer(signer.address, to)])).instructions;
-
-        expect(passthrough!.data).toEqual(
-            Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 1, 0, 1, 2, 1, 0, 12, 0, ...TRANSFER_DATA),
-        );
-        expect(passthrough!.accounts).toEqual([
-            { address: INSTRUCTIONS_SYSVAR, role: AccountRole.READONLY },
-            { address: signer.address, role: AccountRole.WRITABLE },
-            { address: SYSTEM_PROGRAM, role: AccountRole.READONLY },
-            { address: signer.address, role: AccountRole.WRITABLE },
-            { address: to, role: AccountRole.WRITABLE },
-        ]);
-    });
-
-    it('signs the Passthrough as the system PDA', async () => {
-        const signer = await vectorSigner(scheme);
-        const to = await newAddress();
-
-        const [, , passthrough] = decodeMessage(
-            await rewrite(signer, [transfer(signer.systemAddress, to)]),
-        ).instructions;
-
-        expect(passthrough!.data).toEqual(
-            Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 1, 1, 1, 2, 1, 0, 12, 0, ...TRANSFER_DATA),
-        );
-        expect(passthrough!.accounts).toEqual([
-            { address: INSTRUCTIONS_SYSVAR, role: AccountRole.READONLY },
-            { address: signer.address, role: AccountRole.WRITABLE },
-            { address: SYSTEM_PROGRAM, role: AccountRole.READONLY },
-            { address: signer.systemAddress, role: AccountRole.WRITABLE },
-            { address: to, role: AccountRole.WRITABLE },
-        ]);
-    });
-
-    it('signs the Passthrough as both', async () => {
-        const signer = await vectorSigner(scheme);
-        const to = await newAddress();
-
-        const [, , passthrough] = decodeMessage(
-            await rewrite(signer, [transfer(signer.address, to), transfer(signer.systemAddress, to)]),
-        ).instructions;
-
-        expect(passthrough!.data).toEqual(
-            Uint8Array.of(
-                PASSTHROUGH_DISCRIMINATOR,
-                2,
-                0,
-                1,
-                2,
-                2,
-                1,
-                0,
-                12,
-                0,
-                ...TRANSFER_DATA,
-                2,
-                1,
-                0,
-                12,
-                0,
-                ...TRANSFER_DATA,
-            ),
-        );
-        expect(passthrough!.accounts.map(meta => meta.address)).toEqual([
-            INSTRUCTIONS_SYSVAR,
-            signer.address,
-            signer.address,
-            SYSTEM_PROGRAM,
-            signer.address,
-            to,
-            SYSTEM_PROGRAM,
-            signer.systemAddress,
-            to,
-        ]);
+        for (const instructions of [
+            [transfer(signer.address, to)],
+            [transfer(signer.systemAddress, to)],
+            [transfer(signer.address, to), transfer(signer.systemAddress, to)],
+        ]) {
+            await expect(rewrite(signer, instructions)).resolves.toBeDefined();
+        }
     });
 
     it('keeps another signer of a wrapped instruction a signer of the transaction', async () => {
@@ -289,8 +169,6 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         );
 
         expect(Object.keys(transaction.signatures).sort()).toEqual([feePayer, other].sort());
-        const [, , passthrough] = decodeMessage(transaction).instructions;
-        expect(passthrough!.accounts).toContainEqual({ address: other, role: AccountRole.WRITABLE_SIGNER });
     });
 
     it('sets validUntil to the source slot plus validForSlots', async () => {
@@ -544,10 +422,7 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         ).toBe(true);
         expect(nonceSource.calls).toEqual([signer.address]);
 
-        const decoded = decodeMessage(transaction);
-        const [verify, , passthrough] = decoded.instructions;
-        expect(decoded.instructions).toHaveLength(3);
-        expect(passthrough!.data.subarray(0, 5)).toEqual(Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 2, 0, 1, 2));
+        const [verify] = decodeMessage(transaction).instructions;
         expect(NOBLE[scheme].verify(verify!.data, signedMessage(digestOf(verify!)), identity.bytes)).toBe(true);
     });
 

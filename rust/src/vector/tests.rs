@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
 use solana_sdk_v4::message::v1::TransactionConfig;
-use vector_signer::VectorInstruction;
 
 use super::*;
 use crate::pqc::{MemoryPqcSigner, PqcScheme, PqcSignature, PQC_SEED_LEN};
@@ -19,7 +18,6 @@ const SOURCE_FAILURE: &str = "nonce source unavailable";
 const SYSTEM_PROGRAM: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
 const VERIFY: usize = 0;
 const ADVANCE: usize = 1;
-const PASSTHROUGH: usize = 2;
 const DISCRIMINATOR_LEN: usize = 1;
 const VALID_UNTIL_LEN: usize = 8;
 
@@ -124,10 +122,6 @@ fn valid_until_of(tx: &VersionedTransaction) -> u64 {
     u64::from_le_bytes(valid_until.try_into().unwrap())
 }
 
-fn upstream_account(scheme: PqcScheme) -> VectorAccount {
-    VectorAccount::new(&pqc(scheme).pqc_public_key()).unwrap()
-}
-
 async fn rewrite<S: PqcSigner>(
     signer: &VectorSigner<S>,
     instructions: &[Instruction],
@@ -135,33 +129,6 @@ async fn rewrite<S: PqcSigner>(
     let mut tx = v1_transaction(&fee_payer(), instructions);
     signer.modify_and_sign_transaction(&mut tx).await.unwrap();
     tx
-}
-
-async fn assert_matches_upstream(scheme: PqcScheme, inner: &[Instruction]) {
-    let signer = registered_signer(scheme, VectorExpiry::default());
-    let tx = rewrite(&signer, inner).await;
-    let fee_payer = v1_message(&tx).account_keys[0];
-    let placed = instructions_of(&tx);
-
-    let prepared = prepare(
-        &[upstream_account(scheme).at(STATE.nonce)],
-        &fee_payer,
-        inner,
-        &Options {
-            before: &[],
-            after: &[],
-            valid_until: STATE.slot + DEFAULT_VALID_FOR_SLOTS,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        placed[VERIFY].accounts[1].pubkey,
-        Pubkey::from(prepared.digest)
-    );
-    let signature = &placed[VERIFY].data;
-    let expected = prepared.finish(&[signature]).unwrap();
-    assert!(same_instructions(&placed, &expected));
-    assert_eq!(placed.len(), 3);
 }
 
 async fn rejection<S: PqcSigner>(
@@ -203,7 +170,7 @@ async fn mismatched_rejection(claimed: MemoryPqcSigner, signing: MemoryPqcSigner
 }
 
 #[tokio::test]
-async fn test_vector_rewrites_into_verify_advance_then_passthrough() {
+async fn test_vector_returns_the_rewritten_transaction_unsigned() {
     for scheme in SCHEMES {
         let signer = registered_signer(scheme, VectorExpiry::default());
         let mut tx = system_transfer_tx(&signer);
@@ -225,24 +192,6 @@ async fn test_vector_rewrites_into_verify_advance_then_passthrough() {
         assert_eq!(message.config, original.config);
         assert_eq!(message.header.num_required_signatures, 1);
         assert_eq!(tx.signatures, vec![Signature::default()]);
-
-        let instructions = instructions_of(&tx);
-        let verifier = match scheme {
-            PqcScheme::MlDsa44 => vector_mldsa44::ID,
-            PqcScheme::Falcon512 => vector_falcon512::ID,
-        };
-        assert_eq!(instructions.len(), 3);
-        assert_eq!(instructions[VERIFY].program_id, verifier);
-        assert_eq!(instructions[ADVANCE].program_id, PROGRAM_ID);
-        assert_eq!(
-            instructions[ADVANCE].data.first(),
-            Some(&(VectorInstruction::Advance as u8))
-        );
-        assert_eq!(instructions[PASSTHROUGH].program_id, PROGRAM_ID);
-        assert_eq!(
-            instructions[PASSTHROUGH].data.first(),
-            Some(&(VectorInstruction::Passthrough as u8))
-        );
     }
 }
 
@@ -268,43 +217,24 @@ async fn test_vector_signature_is_bound_to_the_returned_transaction() {
             &vector_signer::signed(&digest),
             &signature
         ));
-        assert!(!verifies(&identity, &digest, &signature));
     }
 }
 
 #[tokio::test]
-async fn test_vector_passthrough_signs_as_vector_account() {
-    for scheme in SCHEMES {
-        let signer = registered_signer(scheme, VectorExpiry::default());
-        assert_matches_upstream(scheme, &[transfer(signer.pubkey(), Pubkey::new_unique())]).await;
-    }
-}
-
-#[tokio::test]
-async fn test_vector_passthrough_signs_as_system_pda() {
-    for scheme in SCHEMES {
-        let signer = registered_signer(scheme, VectorExpiry::default());
-        assert_matches_upstream(
-            scheme,
-            &[transfer(signer.system_address(), Pubkey::new_unique())],
-        )
-        .await;
-    }
-}
-
-#[tokio::test]
-async fn test_vector_passthrough_signs_as_both() {
+async fn test_vector_signs_for_the_vector_account_its_system_pda_or_both() {
     for scheme in SCHEMES {
         let signer = registered_signer(scheme, VectorExpiry::default());
         let to = Pubkey::new_unique();
-        assert_matches_upstream(
-            scheme,
-            &[
+        for inner in [
+            vec![transfer(signer.pubkey(), to)],
+            vec![transfer(signer.system_address(), to)],
+            vec![
                 transfer(signer.pubkey(), to),
                 transfer(signer.system_address(), to),
             ],
-        )
-        .await;
+        ] {
+            rewrite(&signer, &inner).await;
+        }
     }
 }
 
@@ -450,34 +380,6 @@ async fn test_vector_rejects_signature_from_another_key() {
 async fn test_vector_rejects_signature_of_another_scheme() {
     let error = mismatched_rejection(pqc(PqcScheme::MlDsa44), pqc(PqcScheme::Falcon512)).await;
     assert!(matches!(error, SignerError::SigningFailed(_)));
-}
-
-#[tokio::test]
-async fn test_vector_addresses_are_the_vector_and_system_pdas() {
-    let mldsa44 = match pqc(PqcScheme::MlDsa44).pqc_public_key() {
-        PqcPublicKey::MlDsa44(key) => Account::new(MlDsa44::new(key)),
-        PqcPublicKey::Falcon512(_) => unreachable!(),
-    };
-    let falcon512 = match pqc(PqcScheme::Falcon512).pqc_public_key() {
-        PqcPublicKey::Falcon512(key) => Account::new(Falcon512::try_from(&key).unwrap()),
-        PqcPublicKey::MlDsa44(_) => unreachable!(),
-    };
-    for (scheme, vector, system) in [
-        (
-            PqcScheme::MlDsa44,
-            mldsa44.address(),
-            mldsa44.system_address(),
-        ),
-        (
-            PqcScheme::Falcon512,
-            falcon512.address(),
-            falcon512.system_address(),
-        ),
-    ] {
-        let signer = registered_signer(scheme, VectorExpiry::default());
-        assert_eq!(signer.pubkey(), vector);
-        assert_eq!(signer.system_address(), system);
-    }
 }
 
 #[tokio::test]

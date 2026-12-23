@@ -33,27 +33,17 @@ export const SCHEMES: PqcScheme[] = ['MlDsa44', 'Falcon512'];
 
 export const NOBLE: Readonly<Record<PqcScheme, Signer>> = { Falcon512: falcon512padded, MlDsa44: ml_dsa44 };
 
-export const SIGNATURE_LEN: Readonly<Record<PqcScheme, number>> = { Falcon512: 666, MlDsa44: 2420 };
-
 export const SYSTEM_PROGRAM = '11111111111111111111111111111111' as Address;
-export const INSTRUCTIONS_SYSVAR = 'Sysvar1nstructions1111111111111111111111111' as Address;
 export const BLOCKHASH = 'BWwF8jxiPUi6DXpXyKmSJQgTn2CXeGRbQyXRnuXvf4ej' as Blockhash;
 export const LAST_VALID_BLOCK_HEIGHT = 100n;
 export const V1_CONFIG: V1TransactionConfig = { computeUnitLimit: 400_000, loadedAccountsDataSizeLimit: 1 << 20 };
 
-export const VECTOR_PROGRAM_ADDRESS = 'vector6ET6FCE7SuVSX4sySruk7LmVKbgrHKfGZMeny' as Address;
-export const VERIFIER: Readonly<Record<PqcScheme, Address>> = {
-    Falcon512: 'Fa1con512JSkR6QYzxz7Sm3GVs6ETLwoSyexMSrMcHMb' as Address,
-    MlDsa44: 'MLDSA44TaUaTDm3hyxNPM5JTq4ZnjVLeRKicWeXuWzA' as Address,
-};
-export const ADVANCE_DISCRIMINATOR = 0;
-export const PASSTHROUGH_DISCRIMINATOR = 1;
-export const VERIFY_DIGEST_ACCOUNT = 1;
+const VERIFY_DIGEST_ACCOUNT = 1;
 export const NEVER_EXPIRES = 2n ** 64n - 1n;
 
 export const STATE: VectorState = { nonce: new Uint8Array(32).fill(9), slot: 1_000n };
 
-export const TRANSFER_DATA = Uint8Array.of(2, 0, 0, 0, 0xe8, 0x03, 0, 0, 0, 0, 0, 0);
+const TRANSFER_DATA = Uint8Array.of(2, 0, 0, 0, 0xe8, 0x03, 0, 0, 0, 0, 0, 0);
 
 export function hexToBytes(hex: string): Uint8Array {
     if (!/^(?:[0-9a-f]{2})*$/.test(hex)) {

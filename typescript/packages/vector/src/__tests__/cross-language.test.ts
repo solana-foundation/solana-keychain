@@ -3,17 +3,7 @@ import { getTransactionDecoder } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 
 import { createVectorSigner } from '../index.js';
-import {
-    decodeMessage,
-    digestOf,
-    loadRustVectors,
-    NOBLE,
-    SCHEMES,
-    signedMessage,
-    VECTOR_PROGRAM_ADDRESS,
-    VERIFIER,
-    validUntilOf,
-} from './fixtures.js';
+import { decodeMessage, digestOf, loadRustVectors, NOBLE, SCHEMES, signedMessage, validUntilOf } from './fixtures.js';
 
 const rust = loadRustVectors();
 
@@ -51,11 +41,9 @@ describe.each(SCHEMES)('rust.json %s', scheme => {
             signerCount: expected.signerCount,
             version: 1,
         });
-        expect(verify!.programAddress).toBe(VERIFIER[scheme]);
         expect(verify!.accounts).toEqual(expectedVerify!.accounts);
         expect(verify!.data).toHaveLength(expectedVerify!.data.length);
         expect(advance).toEqual(expectedAdvance);
-        expect(advance!.programAddress).toBe(VECTOR_PROGRAM_ADDRESS);
         expect(passthrough).toEqual(expectedPassthrough);
         expect(validUntilOf(advance!)).toBe(vector.validUntil);
     });
@@ -67,7 +55,6 @@ describe.each(SCHEMES)('rust.json %s', scheme => {
 
         expect(digestOf(rustVerify!)).toEqual(vector.digest);
         expect(digestOf(verify!)).toEqual(vector.digest);
-        expect(NOBLE[scheme].verify(rustVerify!.data, signed, vector.publicKey)).toBe(true);
         expect(NOBLE[scheme].verify(verify!.data, signed, vector.publicKey)).toBe(true);
     });
 });

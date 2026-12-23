@@ -55,7 +55,7 @@ function bytesEqual(a: ReadonlyUint8Array, b: ReadonlyUint8Array): boolean {
     return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
-export function toLegacyInstruction({ accounts, data, programAddress }: VectorInstruction): TransactionInstruction {
+function toLegacyInstruction({ accounts, data, programAddress }: VectorInstruction): TransactionInstruction {
     return new TransactionInstruction({
         data: Uint8Array.from(data),
         keys: accounts.map(({ address, role }) => ({
