@@ -1,6 +1,6 @@
 {
   "go": "2.1.0-beta.1",
   "python": "2.1.0-beta.1",
-  "rust": "2.1.0-beta.2",
+  "rust": "3.0.0",
   "typescript": "2.1.0-beta.1"
 }
