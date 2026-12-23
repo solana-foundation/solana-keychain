@@ -115,12 +115,12 @@ pub async fn confirm_transaction(
     Err(format!("Timed out waiting for confirmation of {signature}").into())
 }
 
-/// Fetch an account's data (`None` when it does not exist) and the slot the
-/// RPC read it at, via `getAccountInfo` at `confirmed`.
+/// Fetch an account's owner and data (`None` when it does not exist) and the
+/// slot the RPC read it at, via `getAccountInfo` at `confirmed`.
 pub async fn get_account_info(
     rpc_url: &str,
     address: &str,
-) -> Result<(Option<Vec<u8>>, u64), Box<dyn Error>> {
+) -> Result<(Option<(String, Vec<u8>)>, u64), Box<dyn Error>> {
     let client = reqwest::Client::new();
 
     let request_body = serde_json::json!({
@@ -151,8 +151,11 @@ pub async fn get_account_info(
     if value.is_null() {
         return Ok((None, slot));
     }
+    let owner = value["owner"]
+        .as_str()
+        .ok_or("getAccountInfo response missing owner")?;
     let data = value["data"][0]
         .as_str()
         .ok_or("getAccountInfo response missing data")?;
-    Ok((Some(STANDARD.decode(data)?), slot))
+    Ok((Some((owner.to_string(), STANDARD.decode(data)?)), slot))
 }

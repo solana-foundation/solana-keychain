@@ -26,6 +26,7 @@
 //! - `gcp_kms_pqc`: experimental GCP Cloud KMS ML-DSA-44 signer (not in `all`)
 //! - `pqc_all`: enable all experimental post-quantum signer backends
 //! - `vector`: experimental Vector account signer over a post-quantum key (sdk-v4 only, not in `all`)
+//! - `programmatic`: experimental SPL Programmatic Signer PDA over an ed25519 authority (sdk-v5 only, not in `all`)
 //! - `all`: Enable all signer backends
 //!
 //! ## SDK Version Selection
@@ -88,6 +89,8 @@ pub mod openfort;
 pub mod para;
 #[cfg(feature = "_pqc")]
 pub mod pqc;
+#[cfg(all(feature = "programmatic", feature = "sdk-v5"))]
+pub mod programmatic;
 #[cfg(feature = "utila")]
 pub mod utila;
 #[cfg(all(feature = "vector", feature = "sdk-v4"))]
@@ -149,6 +152,10 @@ pub use pqc::{Falcon512Signer, MemoryPqcSigner, MlDsa44Signer};
 pub use pqc::{GcpKmsPqcSigner, GcpKmsPqcSignerConfig};
 #[cfg(feature = "_pqc")]
 pub use pqc::{PqcPublicKey, PqcScheme, PqcSignature};
+#[cfg(all(feature = "programmatic", feature = "sdk-v5"))]
+pub use programmatic::{
+    ProgrammaticNonceAccount, ProgrammaticNonceSource, ProgrammaticSigner, ProgrammaticSignerConfig,
+};
 #[cfg(feature = "_pqc")]
 pub use traits::PqcSigner;
 #[cfg(any(feature = "crossmint", feature = "fordefi"))]
@@ -175,10 +182,16 @@ pub use vector::{VectorExpiry, VectorNonceSource, VectorSigner, VectorSignerConf
     feature = "utila",
     feature = "fordefi",
     feature = "ledger",
-    feature = "_pqc"
+    feature = "_pqc",
+    feature = "programmatic"
 )))]
 compile_error!(
-    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, memory_pqc, aws_kms_pqc, gcp_kms_pqc, or vector"
+    "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, memory_pqc, aws_kms_pqc, gcp_kms_pqc, vector, or programmatic"
+);
+
+#[cfg(all(feature = "programmatic", any(feature = "sdk-v3", feature = "sdk-v4")))]
+compile_error!(
+    "The programmatic feature requires sdk-v5: the SPL Programmatic Signer crates build on solana-message 5."
 );
 
 #[cfg(all(feature = "vector", any(feature = "sdk-v3", feature = "sdk-v5")))]

@@ -114,6 +114,11 @@ vector = [
     "dep:vector-mldsa44",
     "dep:vector-falcon512",
 ]
+programmatic = [
+    "dep:solana-sdk-ids",
+    "dep:spl-programmatic-signer-core",
+    "dep:spl-ed25519-programmatic-signer-interface",
+]
 
 # SDK version selection (mutually exclusive)
 sdk-v3 = ["dep:solana-sdk-v3", "dep:solana-shred-version-v3", "dep:solana-signature"]
@@ -201,6 +206,9 @@ solana-falcon512 = { version = "0.2.1", optional = true }
 vector-signer = { version = "=0.2.0-rc.2", optional = true }
 vector-mldsa44 = { version = "=0.1.0-rc.2", optional = true }
 vector-falcon512 = { version = "=0.1.0-rc.2", optional = true }
+solana-sdk-ids = { version = "3.1.0", optional = true }
+spl-programmatic-signer-core = { version = "=1.0.0", optional = true, features = ["client"] }
+spl-ed25519-programmatic-signer-interface = { version = "=1.0.0", optional = true, features = ["client"] }
 
 # Core dependencies (used by all signers for transaction serialization)
 bincode = "1.3"

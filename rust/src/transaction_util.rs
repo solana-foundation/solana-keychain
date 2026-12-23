@@ -1,4 +1,6 @@
 use crate::error::SignerError;
+#[cfg(any(feature = "vector", feature = "programmatic"))]
+use crate::sdk_adapter::{AccountMeta, Instruction, VersionedMessage};
 use crate::sdk_adapter::{Pubkey, Signature, VersionedTransaction};
 use crate::traits::{SignTransactionResult, SignedTransaction};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -217,6 +219,52 @@ impl TransactionUtil {
             SignTransactionResult::Partial(signed_transaction)
         }
     }
+}
+
+/// The instructions of `message` with the flags its header gives them.
+/// `message` must have passed `sanitize` and have no address table lookups.
+#[cfg(any(feature = "vector", feature = "programmatic"))]
+pub(crate) fn decompile(message: &VersionedMessage) -> Vec<Instruction> {
+    let keys = message.static_account_keys();
+    let header = message.header();
+    let signers = usize::from(header.num_required_signatures);
+    let writable_signers = signers - usize::from(header.num_readonly_signed_accounts);
+    let writable_end = keys.len() - usize::from(header.num_readonly_unsigned_accounts);
+    message
+        .instructions()
+        .iter()
+        .map(|ix| Instruction {
+            program_id: keys[usize::from(ix.program_id_index)],
+            accounts: ix
+                .accounts
+                .iter()
+                .map(|&index| {
+                    let index = usize::from(index);
+                    AccountMeta {
+                        pubkey: keys[index],
+                        is_signer: index < signers,
+                        is_writable: index < writable_signers
+                            || (index >= signers && index < writable_end),
+                    }
+                })
+                .collect(),
+            data: ix.data.clone(),
+        })
+        .collect()
+}
+
+#[cfg(any(feature = "vector", feature = "programmatic"))]
+pub(crate) fn same_instructions(placed: &[Instruction], built: &[Instruction]) -> bool {
+    placed.len() == built.len()
+        && placed.iter().zip(built).all(|(placed, built)| {
+            placed.program_id == built.program_id
+                && placed.data == built.data
+                && placed
+                    .accounts
+                    .iter()
+                    .map(|meta| meta.pubkey)
+                    .eq(built.accounts.iter().map(|meta| meta.pubkey))
+        })
 }
 
 #[cfg(test)]

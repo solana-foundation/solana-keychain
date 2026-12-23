@@ -12,11 +12,11 @@ use vector_signer::{prepare, Account, Approval, Options, ID as PROGRAM_ID};
 
 use crate::error::SignerError;
 use crate::pqc::{PqcPublicKey, PqcSignature};
-use crate::sdk_adapter::{
-    AccountMeta, Instruction, Pubkey, Signature, VersionedMessage, VersionedTransaction,
-};
+use crate::sdk_adapter::{Pubkey, Signature, VersionedMessage, VersionedTransaction};
 use crate::traits::{ModifyingSigner, PqcSigner, SignTransactionResult, SolanaSigner};
-use crate::transaction_util::{serialize_wire_transaction, TransactionUtil};
+use crate::transaction_util::{
+    decompile, same_instructions, serialize_wire_transaction, TransactionUtil,
+};
 
 pub const DEFAULT_VALID_FOR_SLOTS: u64 = 150;
 
@@ -139,49 +139,6 @@ fn rejected(reason: &str) -> SignerError {
     SignerError::SigningFailed(format!("Vector signing rejected: {reason}"))
 }
 
-/// The instructions of `message` with the flags its header gives them.
-/// `message` must have passed [`V1Message::validate`].
-fn decompile(message: &V1Message) -> Vec<Instruction> {
-    let keys = &message.account_keys;
-    let signers = usize::from(message.header.num_required_signatures);
-    let writable_signers = signers - usize::from(message.header.num_readonly_signed_accounts);
-    let writable_end = keys.len() - usize::from(message.header.num_readonly_unsigned_accounts);
-    message
-        .instructions
-        .iter()
-        .map(|ix| Instruction {
-            program_id: keys[usize::from(ix.program_id_index)],
-            accounts: ix
-                .accounts
-                .iter()
-                .map(|&index| {
-                    let index = usize::from(index);
-                    AccountMeta {
-                        pubkey: keys[index],
-                        is_signer: index < signers,
-                        is_writable: index < writable_signers
-                            || (index >= signers && index < writable_end),
-                    }
-                })
-                .collect(),
-            data: ix.data.clone(),
-        })
-        .collect()
-}
-
-fn same_instructions(placed: &[Instruction], signed: &[Instruction]) -> bool {
-    placed.len() == signed.len()
-        && placed.iter().zip(signed).all(|(placed, signed)| {
-            placed.program_id == signed.program_id
-                && placed.data == signed.data
-                && placed
-                    .accounts
-                    .iter()
-                    .map(|meta| meta.pubkey)
-                    .eq(signed.accounts.iter().map(|meta| meta.pubkey))
-        })
-}
-
 impl<S: PqcSigner> VectorSigner<S> {
     pub fn from_config(config: VectorSignerConfig<S>) -> Result<Self, SignerError> {
         let identity = config.signer.pqc_public_key();
@@ -221,7 +178,7 @@ impl<S: PqcSigner> VectorSigner<S> {
             ));
         }
 
-        let instructions = decompile(message);
+        let instructions = decompile(&tx.message);
         if instructions.iter().any(|ix| ix.program_id == PROGRAM_ID) {
             return Err(rejected(
                 "the transaction already contains a Vector instruction",
@@ -281,6 +238,7 @@ impl<S: PqcSigner> VectorSigner<S> {
         rewritten
             .validate()
             .map_err(|_| rejected("the rewritten transaction exceeds V1 limits"))?;
+        let rewritten = VersionedMessage::V1(rewritten);
         if !same_instructions(&decompile(&rewritten), &wrapped) {
             return Err(rejected(
                 "the rewritten transaction differs from the signed instructions",
@@ -290,9 +248,9 @@ impl<S: PqcSigner> VectorSigner<S> {
         let rewritten_tx = VersionedTransaction {
             signatures: vec![
                 Signature::default();
-                usize::from(rewritten.header.num_required_signatures)
+                usize::from(rewritten.header().num_required_signatures)
             ],
-            message: VersionedMessage::V1(rewritten),
+            message: rewritten,
         };
         if serialize_wire_transaction(&rewritten_tx)?.len() > MAX_TRANSACTION_SIZE {
             return Err(rejected(
