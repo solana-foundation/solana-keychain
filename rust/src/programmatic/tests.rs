@@ -557,9 +557,14 @@ async fn rejects_programs_the_runtime_refuses_to_call_by_cpi() {
 }
 
 #[tokio::test]
-async fn rejects_a_rewrite_over_the_size_limit() {
+async fn rejects_a_rewrite_over_the_size_limit_before_signing() {
     for version in VERSIONS {
-        let (_, signer) = setup();
+        let claimed = Pubkey::new_unique();
+        let authority = MismatchedSigner {
+            claimed,
+            actual: Keypair::new(),
+        };
+        let signer = signer_with(authority, Some(valid_nonce_account(&claimed)));
         let fee_payer = Pubkey::new_unique();
         let with_memo = |length: usize| {
             transaction(
@@ -602,6 +607,22 @@ async fn rejects_an_unusable_transaction_before_reading_the_nonce() {
             )
         })
         .to_vec();
+    for version in VERSIONS {
+        let with_memo = |length: usize| {
+            transaction(
+                version,
+                &fee_payer,
+                &[transfer(pda, fee_payer), memo(&"m".repeat(length))],
+            )
+        };
+        let limit = size_limit(&with_memo(0).message);
+        let fits_without_signatures = with_memo(limit - with_memo(0).message.serialize().len() - 2);
+        assert!(fits_without_signatures.message.serialize().len() <= limit);
+        cases.push((
+            fits_without_signatures,
+            "the transaction exceeds the size limit",
+        ));
+    }
     let mut too_many_keys = memo("");
     too_many_keys.accounts = (0..252)
         .map(|_| AccountMeta::new_readonly(Pubkey::new_unique(), false))

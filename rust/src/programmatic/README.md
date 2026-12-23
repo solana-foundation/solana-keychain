@@ -61,7 +61,7 @@ The authority signs raw V1 message bytes through `sign_message`. Backends that c
 3. Asks the nonce source for the nonce account and checks it.
 4. Builds the execution message with upstream `execution_message`, the PDA as nonce authority and the authority key as an additional signer, then signs `message.serialize()` with the authority and verifies the signature against the authority key.
 5. Builds `Execute` with upstream `execute`. Every other signer of the transaction that a wrapped instruction mentions is a relay signer and must sign the outer transaction. Compiled messages keep one signer flag per key, so this includes a fee payer that is only the recipient of a transfer.
-6. Recompiles the transaction in its original version with the same fee payer, lifetime and V1 config, checks that it holds exactly the wrapped instructions, that neither the PDA nor the authority is a required signer, and that it fits the size limit.
+6. Recompiles the transaction in its original version with the same fee payer, lifetime and V1 config, checks that it holds exactly the wrapped instructions, that neither the PDA nor the authority is a required signer, and that it fits the size limit. The same checks run on an unsigned draft first, so the authority is never asked to sign a transaction that would be rejected.
 
 Signatures already on the transaction are dropped: run the programmatic signer before any other signer and continue from the returned transaction. On any failure the transaction is left untouched.
 

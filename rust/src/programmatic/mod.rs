@@ -103,10 +103,18 @@ fn validate_input(message: &VersionedMessage) -> Result<(), SignerError> {
     message
         .sanitize()
         .map_err(|_| rejected("the message is invalid"))?;
-    if message.serialize().len() > size_limit(message) {
+    if exceeds_size_limit(&unsigned(message.clone()))? {
         return Err(rejected("the transaction exceeds the size limit"));
     }
     Ok(())
+}
+
+fn unsigned(message: VersionedMessage) -> VersionedTransaction {
+    let signatures = usize::from(message.header().num_required_signatures);
+    VersionedTransaction {
+        signatures: vec![Signature::default(); signatures],
+        message,
+    }
 }
 
 fn size_limit(message: &VersionedMessage) -> usize {
@@ -114,6 +122,10 @@ fn size_limit(message: &VersionedMessage) -> usize {
         VersionedMessage::Legacy(_) | VersionedMessage::V0(_) => PACKET_DATA_SIZE,
         VersionedMessage::V1(_) => v1::MAX_TRANSACTION_SIZE,
     }
+}
+
+fn exceeds_size_limit(tx: &VersionedTransaction) -> Result<bool, SignerError> {
+    Ok(serialize_wire_transaction(tx)?.len() > size_limit(&tx.message))
 }
 
 /// Keeps the original lifetime and, for V1, its transaction config.
@@ -263,45 +275,44 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
             .map(|(index, _)| index as u8)
             .collect::<Vec<_>>();
 
-        let signature = self.authority.sign_message(&message_bytes).await?;
-        verify_or_reject(&signature, &authority, &message_bytes)?;
-        let execute_ix = execute(
-            &PROGRAM_ID,
-            vec![AuthoritySignature {
-                account_index: authority_index as u8,
-                signature,
-            }],
-            relay_signers,
-            &message,
-        );
-
-        let wrapped = durable_nonce_advance
+        let outer_instructions = durable_nonce_advance
             .into_iter()
             .chain(compute_budget)
-            .chain(std::iter::once(execute_ix))
             .collect::<Vec<_>>();
-        let rewritten = recompile(&tx.message, &fee_payer, &wrapped)?;
-        let outer_signers = &rewritten.static_account_keys()
-            [..usize::from(rewritten.header().num_required_signatures)];
-        if outer_signers.contains(&self.pda) || outer_signers.contains(&authority) {
-            return Err(rejected(
-                "the rewritten transaction requires a signature it can never carry",
+        let rewrite = |signature: Signature| {
+            let mut wrapped = outer_instructions.clone();
+            wrapped.push(execute(
+                &PROGRAM_ID,
+                vec![AuthoritySignature {
+                    account_index: authority_index as u8,
+                    signature,
+                }],
+                relay_signers.clone(),
+                &message,
             ));
-        }
-        if !same_instructions(&decompile(&rewritten), &wrapped) {
-            return Err(rejected(
-                "the rewritten transaction differs from the wrapped instructions",
-            ));
-        }
-
-        let rewritten_tx = VersionedTransaction {
-            signatures: vec![Signature::default(); outer_signers.len()],
-            message: rewritten,
+            let rewritten = unsigned(recompile(&tx.message, &fee_payer, &wrapped)?);
+            let outer_signers =
+                &rewritten.message.static_account_keys()[..rewritten.signatures.len()];
+            if outer_signers.contains(&self.pda) || outer_signers.contains(&authority) {
+                return Err(rejected(
+                    "the rewritten transaction requires a signature it can never carry",
+                ));
+            }
+            if !same_instructions(&decompile(&rewritten.message), &wrapped) {
+                return Err(rejected(
+                    "the rewritten transaction differs from the wrapped instructions",
+                ));
+            }
+            if exceeds_size_limit(&rewritten)? {
+                return Err(rejected("the rewritten transaction exceeds the size limit"));
+            }
+            Ok(rewritten)
         };
-        if serialize_wire_transaction(&rewritten_tx)?.len() > size_limit(&rewritten_tx.message) {
-            return Err(rejected("the rewritten transaction exceeds the size limit"));
-        }
-        Ok(rewritten_tx)
+
+        rewrite(Signature::default())?;
+        let signature = self.authority.sign_message(&message_bytes).await?;
+        verify_or_reject(&signature, &authority, &message_bytes)?;
+        rewrite(signature)
     }
 }
 
