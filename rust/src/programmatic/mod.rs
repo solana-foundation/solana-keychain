@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use solana_sdk_ids::{compute_budget, ed25519_program, secp256k1_program, secp256r1_program};
+use solana_sdk_ids::{
+    bpf_loader, bpf_loader_deprecated, compute_budget, ed25519_program, native_loader,
+    secp256k1_program, secp256r1_program,
+};
 use spl_ed25519_programmatic_signer_interface::instruction::{
     is_allowed_self_instruction, AuthoritySignature,
 };
@@ -24,8 +27,10 @@ use crate::transaction_util::{
 
 const PACKET_DATA_SIZE: usize = 1232;
 
-const CPI_FORBIDDEN_PROGRAMS: [Pubkey; 4] = [
-    compute_budget::ID,
+const CPI_FORBIDDEN_PROGRAMS: [Pubkey; 6] = [
+    native_loader::ID,
+    bpf_loader::ID,
+    bpf_loader_deprecated::ID,
     ed25519_program::ID,
     secp256k1_program::ID,
     secp256r1_program::ID,
@@ -60,10 +65,12 @@ pub struct ProgrammaticSignerConfig<S: SolanaSigner> {
 /// Signs for an SPL Programmatic Signer PDA, a program-derived address
 /// controlled by an ed25519 authority key.
 ///
-/// [`ModifyingSigner::modify_and_sign_transaction`] wraps the instructions the
-/// PDA signs, from the first to the last, into one `Execute` authorized by the
-/// authority's signature, and replaces the transaction with the result. Run it
-/// before any other signer and continue from the returned transaction.
+/// [`ModifyingSigner::modify_and_sign_transaction`] wraps the instructions of
+/// the caller's transaction into one `Execute` authorized by the authority's
+/// signature, and replaces the transaction with the result. Only Compute Budget
+/// instructions and a leading durable nonce advance stay outside it, unsigned
+/// by the authority. Run it before any other signer and continue from the
+/// returned transaction.
 pub struct ProgrammaticSigner<S: SolanaSigner> {
     authority: S,
     pda: Pubkey,
@@ -95,7 +102,18 @@ fn validate_input(message: &VersionedMessage) -> Result<(), SignerError> {
     }
     message
         .sanitize()
-        .map_err(|_| rejected("the message is invalid"))
+        .map_err(|_| rejected("the message is invalid"))?;
+    if message.serialize().len() > size_limit(message) {
+        return Err(rejected("the transaction exceeds the size limit"));
+    }
+    Ok(())
+}
+
+fn size_limit(message: &VersionedMessage) -> usize {
+    match message {
+        VersionedMessage::Legacy(_) | VersionedMessage::V0(_) => PACKET_DATA_SIZE,
+        VersionedMessage::V1(_) => v1::MAX_TRANSACTION_SIZE,
+    }
 }
 
 /// Keeps the original lifetime and, for V1, its transaction config.
@@ -103,23 +121,17 @@ fn recompile(
     original: &VersionedMessage,
     fee_payer: &Pubkey,
     instructions: &[Instruction],
-) -> Result<(VersionedMessage, usize), SignerError> {
+) -> Result<VersionedMessage, SignerError> {
     let compile_failed = |_| rejected("the rewritten transaction does not compile");
     Ok(match original {
-        VersionedMessage::Legacy(message) => (
-            VersionedMessage::Legacy(Message::new_with_blockhash(
-                instructions,
-                Some(fee_payer),
-                &message.recent_blockhash,
-            )),
-            PACKET_DATA_SIZE,
-        ),
-        VersionedMessage::V0(message) => (
-            VersionedMessage::V0(
-                v0::Message::try_compile(fee_payer, instructions, &[], message.recent_blockhash)
-                    .map_err(compile_failed)?,
-            ),
-            PACKET_DATA_SIZE,
+        VersionedMessage::Legacy(message) => VersionedMessage::Legacy(Message::new_with_blockhash(
+            instructions,
+            Some(fee_payer),
+            &message.recent_blockhash,
+        )),
+        VersionedMessage::V0(message) => VersionedMessage::V0(
+            v0::Message::try_compile(fee_payer, instructions, &[], message.recent_blockhash)
+                .map_err(compile_failed)?,
         ),
         VersionedMessage::V1(message) => {
             let rewritten = v1::Message::try_compile_with_config(
@@ -132,7 +144,7 @@ fn recompile(
             rewritten
                 .validate()
                 .map_err(|_| rejected("the rewritten transaction exceeds V1 limits"))?;
-            (VersionedMessage::V1(rewritten), v1::MAX_TRANSACTION_SIZE)
+            VersionedMessage::V1(rewritten)
         }
     })
 }
@@ -186,7 +198,7 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
             ));
         }
 
-        let instructions = decompile(&tx.message);
+        let mut instructions = decompile(&tx.message);
         if instructions
             .iter()
             .any(|ix| ix.program_id == PROGRAM_ID && !is_allowed_self_instruction(&ix.data))
@@ -201,21 +213,30 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
                 .iter()
                 .any(|meta| meta.is_signer && meta.pubkey == self.pda)
         };
-        let (Some(first), Some(last)) = (
-            instructions.iter().position(signed_by_pda),
-            instructions.iter().rposition(signed_by_pda),
-        ) else {
-            return Err(rejected("the programmatic signer signs no instruction"));
-        };
-        let payload = &instructions[first..=last];
-        if payload
+        if instructions
             .iter()
             .any(|ix| CPI_FORBIDDEN_PROGRAMS.contains(&ix.program_id))
         {
             return Err(rejected(
-                "a compute budget or precompile instruction sits between the programmatic \
-                 signer's instructions and cannot run inside Execute",
+                "a precompile or loader instruction cannot run inside Execute",
             ));
+        }
+        let durable_nonce_advance = tx.uses_durable_nonce().then(|| instructions.remove(0));
+        let (compute_budget, payload): (Vec<_>, Vec<_>) = instructions
+            .into_iter()
+            .partition(|ix| ix.program_id == compute_budget::ID);
+        if durable_nonce_advance
+            .iter()
+            .chain(&compute_budget)
+            .any(signed_by_pda)
+        {
+            return Err(rejected(
+                "the programmatic signer cannot sign a durable nonce advance or a compute \
+                 budget instruction, which stay outside Execute",
+            ));
+        }
+        if !payload.iter().any(signed_by_pda) {
+            return Err(rejected("the programmatic signer signs no instruction"));
         }
 
         let nonce = self.current_nonce().await?;
@@ -224,7 +245,7 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
             &self.nonce_account,
             &self.pda,
             nonce.nonce,
-            payload,
+            &payload,
             &[authority],
         )
         .map_err(|error| rejected(&error.to_string()))?;
@@ -254,13 +275,12 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
             &message,
         );
 
-        let wrapped = instructions[..first]
-            .iter()
-            .cloned()
+        let wrapped = durable_nonce_advance
+            .into_iter()
+            .chain(compute_budget)
             .chain(std::iter::once(execute_ix))
-            .chain(instructions[last + 1..].iter().cloned())
             .collect::<Vec<_>>();
-        let (rewritten, size_limit) = recompile(&tx.message, &fee_payer, &wrapped)?;
+        let rewritten = recompile(&tx.message, &fee_payer, &wrapped)?;
         let outer_signers = &rewritten.static_account_keys()
             [..usize::from(rewritten.header().num_required_signatures)];
         if outer_signers.contains(&self.pda) || outer_signers.contains(&authority) {
@@ -278,7 +298,7 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
             signatures: vec![Signature::default(); outer_signers.len()],
             message: rewritten,
         };
-        if serialize_wire_transaction(&rewritten_tx)?.len() > size_limit {
+        if serialize_wire_transaction(&rewritten_tx)?.len() > size_limit(&rewritten_tx.message) {
             return Err(rejected("the rewritten transaction exceeds the size limit"));
         }
         Ok(rewritten_tx)

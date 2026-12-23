@@ -90,7 +90,10 @@ pub(crate) fn unconfirmed_unless_rejected(
 pub(crate) fn is_v1_message(transaction: &VersionedTransaction) -> bool {
     #[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
     {
-        matches!(transaction.message, VersionedMessage::V1(_))
+        matches!(
+            transaction.message,
+            crate::sdk_adapter::VersionedMessage::V1(_)
+        )
     }
     #[cfg(not(any(feature = "sdk-v4", feature = "sdk-v5")))]
     {

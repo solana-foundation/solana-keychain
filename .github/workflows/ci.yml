@@ -51,7 +51,7 @@ jobs:
           CI_SIGNER_AWS_KMS_PQC_ENABLED: ${{ vars.CI_SIGNER_AWS_KMS_PQC_ENABLED || 'true' }}
           CI_SIGNER_GCP_KMS_PQC_ENABLED: ${{ vars.CI_SIGNER_GCP_KMS_PQC_ENABLED || 'true' }}
           CI_SIGNER_VECTOR_ENABLED: ${{ vars.CI_SIGNER_VECTOR_ENABLED || 'true' }}
-          CI_SIGNER_PROGRAMMATIC_ENABLED: ${{ vars.CI_SIGNER_PROGRAMMATIC_ENABLED || 'false' }}
+          CI_SIGNER_PROGRAMMATIC_ENABLED: ${{ vars.CI_SIGNER_PROGRAMMATIC_ENABLED || 'true' }}
         with:
           script: |
             const parseVar = (name) => {

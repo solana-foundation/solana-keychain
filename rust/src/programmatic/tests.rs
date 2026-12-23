@@ -4,9 +4,9 @@ use spl_programmatic_signer_core::instruction::close_nonce;
 
 use super::*;
 use crate::memory::MemorySigner;
-use solana_sdk_ids::system_program;
+use solana_sdk_ids::{system_program, sysvar::recent_blockhashes};
 
-use crate::sdk_adapter::{Hash, Keypair, Signer};
+use crate::sdk_adapter::{AccountMeta, Hash, Keypair, Signer};
 use crate::signature_util::verifies;
 use crate::test_util::{create_test_transaction_with_lookups, create_transfer_instruction};
 
@@ -106,6 +106,18 @@ fn compute_unit_price() -> Instruction {
         program_id: compute_budget::ID,
         accounts: vec![],
         data,
+    }
+}
+
+fn advance_durable_nonce(authority: Pubkey) -> Instruction {
+    Instruction {
+        program_id: system_program::ID,
+        accounts: vec![
+            AccountMeta::new(Pubkey::new_unique(), false),
+            AccountMeta::new_readonly(recent_blockhashes::ID, false),
+            AccountMeta::new_readonly(authority, true),
+        ],
+        data: vec![4, 0, 0, 0],
     }
 }
 
@@ -349,37 +361,56 @@ async fn outer_transaction_needs_only_the_fee_payer_and_relay_signers() {
 }
 
 #[tokio::test]
-async fn wraps_only_the_range_the_pda_signs() {
+async fn authority_signs_instructions_that_do_not_mention_the_pda() {
+    for version in VERSIONS {
+        let (_, signer) = setup();
+        let counterparty = Pubkey::new_unique();
+        let pda = signer.pubkey();
+        let swap = [
+            memo("before"),
+            transfer(pda, counterparty),
+            compute_unit_price(),
+            transfer(counterparty, Pubkey::new_unique()),
+            memo("guard"),
+        ];
+        let mut tx = transaction(version, &counterparty, &swap);
+
+        signer.modify_and_sign_transaction(&mut tx).await.unwrap();
+
+        let outer = decompile(&tx.message);
+        assert_eq!(outer.len(), 2);
+        assert_eq!(outer[0].program_id, compute_budget::ID);
+        let message = program_view(&outer[1]).message;
+        let signed = &decompile(&VersionedMessage::V1(message))[1..];
+        let expected = [&swap[0], &swap[1], &swap[3], &swap[4]].map(Clone::clone);
+        assert!(same_instructions(signed, &expected));
+    }
+}
+
+#[tokio::test]
+async fn keeps_a_durable_nonce_advance_first() {
     for version in VERSIONS {
         let (_, signer) = setup();
         let fee_payer = Pubkey::new_unique();
-        let pda = signer.pubkey();
+        let advance = advance_durable_nonce(fee_payer);
         let mut tx = transaction(
             version,
             &fee_payer,
             &[
+                advance.clone(),
                 compute_unit_price(),
-                memo("before"),
-                transfer(pda, fee_payer),
-                memo("between"),
-                transfer(pda, fee_payer),
-                memo("after"),
+                transfer(signer.pubkey(), fee_payer),
             ],
         );
 
         signer.modify_and_sign_transaction(&mut tx).await.unwrap();
 
+        assert!(tx.uses_durable_nonce());
         let outer = decompile(&tx.message);
-        assert_eq!(outer.len(), 4);
-        assert_eq!(outer[0].program_id, compute_budget::ID);
-        assert_eq!(outer[1].data, b"before");
+        assert_eq!(outer.len(), 3);
+        assert_eq!(outer[0].data, advance.data);
+        assert_eq!(outer[1].program_id, compute_budget::ID);
         assert_eq!(outer[2].program_id, PROGRAM_ID);
-        assert_eq!(outer[3].data, b"after");
-
-        let message = program_view(&outer[2]).message;
-        let payload = &message.instructions[1..];
-        assert_eq!(payload.len(), 3);
-        assert_eq!(payload[1].data, b"between");
     }
 }
 
@@ -480,17 +511,13 @@ async fn rejects_transactions_it_cannot_wrap() {
             "already invokes the programmatic signer program",
         ),
         (
-            "compute budget inside the range",
+            "PDA as durable nonce authority",
             transaction(
-                Version::Legacy,
+                Version::V1,
                 &fee_payer,
-                &[
-                    transfer(pda, fee_payer),
-                    compute_unit_price(),
-                    transfer(pda, fee_payer),
-                ],
+                &[advance_durable_nonce(pda), transfer(pda, fee_payer)],
             ),
-            "cannot run inside Execute",
+            "cannot sign a durable nonce advance",
         ),
     ];
     for (name, mut tx, expected) in cases {
@@ -500,25 +527,104 @@ async fn rejects_transactions_it_cannot_wrap() {
 }
 
 #[tokio::test]
-async fn rejects_a_rewrite_over_the_packet_size() {
+async fn rejects_programs_the_runtime_refuses_to_call_by_cpi() {
     let (_, signer) = setup();
     let fee_payer = Pubkey::new_unique();
+    for program_id in [
+        native_loader::ID,
+        bpf_loader::ID,
+        bpf_loader_deprecated::ID,
+        ed25519_program::ID,
+        secp256k1_program::ID,
+        secp256r1_program::ID,
+    ] {
+        let forbidden = Instruction {
+            program_id,
+            accounts: vec![],
+            data: vec![],
+        };
+        let mut tx = transaction(
+            Version::V1,
+            &fee_payer,
+            &[forbidden, transfer(signer.pubkey(), fee_payer)],
+        );
+        let message = rejection(signer.modify_and_sign_transaction(&mut tx).await);
+        assert!(
+            message.contains("cannot run inside Execute"),
+            "{program_id}: {message}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn rejects_a_rewrite_over_the_size_limit() {
+    for version in VERSIONS {
+        let (_, signer) = setup();
+        let fee_payer = Pubkey::new_unique();
+        let with_memo = |length: usize| {
+            transaction(
+                version,
+                &fee_payer,
+                &[
+                    transfer(signer.pubkey(), fee_payer),
+                    memo(&"m".repeat(length)),
+                ],
+            )
+        };
+        let wire_size = |tx: &VersionedTransaction| serialize_wire_transaction(tx).unwrap().len();
+        let limit = size_limit(&with_memo(0).message);
+        let mut tx = with_memo(limit - wire_size(&with_memo(0)) - 2);
+        assert!(wire_size(&tx) <= limit);
+
+        let message = rejection(signer.modify_and_sign_transaction(&mut tx).await);
+
+        assert!(
+            message.contains("the rewritten transaction exceeds the size limit"),
+            "{message}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn rejects_an_unusable_transaction_before_reading_the_nonce() {
+    let signer = signer_with(MemorySigner::new(Keypair::new()), None);
+    let fee_payer = Pubkey::new_unique();
     let pda = signer.pubkey();
-    let memo_text = "m".repeat(800);
-    let mut tx = transaction(
-        Version::Legacy,
-        &fee_payer,
-        &[
-            transfer(pda, fee_payer),
-            memo(&memo_text),
-            transfer(pda, fee_payer),
-        ],
-    );
-    assert!(serialize_wire_transaction(&tx).unwrap().len() <= PACKET_DATA_SIZE);
+    let mut cases = VERSIONS
+        .map(|version| {
+            let oversized = [
+                transfer(pda, fee_payer),
+                memo(&"m".repeat(v1::MAX_TRANSACTION_SIZE)),
+            ];
+            (
+                transaction(version, &fee_payer, &oversized),
+                "the transaction exceeds the size limit",
+            )
+        })
+        .to_vec();
+    let mut too_many_keys = memo("");
+    too_many_keys.accounts = (0..252)
+        .map(|_| AccountMeta::new_readonly(Pubkey::new_unique(), false))
+        .collect();
+    cases.push((
+        transaction(
+            Version::Legacy,
+            &fee_payer,
+            &[transfer(pda, fee_payer), too_many_keys],
+        ),
+        "the transaction exceeds the size limit",
+    ));
+    let mut malformed = transfer_tx(Version::Legacy, &signer, &fee_payer);
+    let VersionedMessage::Legacy(message) = &mut malformed.message else {
+        unreachable!()
+    };
+    message.header.num_required_signatures = u8::MAX;
+    cases.push((malformed, "the message is invalid"));
 
-    let message = rejection(signer.modify_and_sign_transaction(&mut tx).await);
-
-    assert!(message.contains("exceeds the size limit"), "{message}");
+    for (mut tx, expected) in cases {
+        let message = rejection(signer.modify_and_sign_transaction(&mut tx).await);
+        assert!(message.contains(expected), "{message}");
+    }
 }
 
 #[tokio::test]
