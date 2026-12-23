@@ -427,6 +427,8 @@ branch-info:
     @echo ""
     @echo "Releasing:"
     @echo "  Merge the release PR that Release Please keeps open, then approve the publish run"
+    @echo "  Release created but no publish run started: gh workflow run <language>-publish.yml --ref <release tag>"
+    @echo "    (set create-github-release=false; Go also needs version=X.Y.Z)"
     @echo "  Betas: set 'prerelease' to true in release-please-config.json, back to false for stable"
     @echo "  Go major versions: update the /vN module path suffixes by hand first"
     @echo "  Hotfix: run 'just hotfix' from deployed stable tag"
