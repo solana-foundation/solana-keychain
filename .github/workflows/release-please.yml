@@ -37,8 +37,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs['rust--tag_name'] }}
         run: |
-          gh workflow run rust-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f tag="$TAG" -f publish-to-crates=true -f create-github-release=false
+          gh workflow run rust-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" \
+            -f publish-to-crates=true -f create-github-release=false
 
       - name: Dispatch TypeScript publish
         if: ${{ !cancelled() && steps.release.outputs['typescript--release_created'] == 'true' }}
@@ -46,8 +46,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs['typescript--tag_name'] }}
         run: |
-          gh workflow run typescript-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f tag="$TAG" -f package=all -f publish-to-npm=true -f create-github-release=false
+          gh workflow run typescript-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" \
+            -f package=all -f publish-to-npm=true -f create-github-release=false
 
       - name: Dispatch Python publish
         if: ${{ !cancelled() && steps.release.outputs['python--release_created'] == 'true' }}
@@ -55,8 +55,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs['python--tag_name'] }}
         run: |
-          gh workflow run python-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f tag="$TAG" -f publish-to-pypi=true -f create-github-release=false
+          gh workflow run python-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" \
+            -f publish-to-pypi=true -f create-github-release=false
 
       - name: Dispatch Go publish
         if: ${{ !cancelled() && steps.release.outputs['go--release_created'] == 'true' }}
@@ -64,5 +64,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs['go--tag_name'] }}
         run: |
-          gh workflow run go-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f tag="$TAG" -f version="${TAG#go-v}" -f create-github-release=false
+          gh workflow run go-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" \
+            -f version="${TAG#go-v}" -f create-github-release=false

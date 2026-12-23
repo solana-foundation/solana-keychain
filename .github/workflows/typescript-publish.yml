@@ -3,10 +3,6 @@ name: Publish TypeScript Packages (Manual)
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Release tag to publish (empty publishes the head of the selected branch)'
-        required: false
-        type: string
       package:
         description: 'Package to publish (or "all")'
         required: true
@@ -81,9 +77,9 @@ jobs:
       - name: Fail if workflow_dispatch is not on an allowed branch
         run: |
           case "${{ github.ref }}" in
-            refs/heads/main|refs/heads/hotfix/*) ;;
+            refs/heads/main|refs/heads/hotfix/*|refs/tags/ts-keychain-v*) ;;
             *)
-              echo "::error::Publish TypeScript Packages must be run from main or hotfix/*. Current ref: ${{ github.ref }}"
+              echo "::error::Publish TypeScript Packages must be run from main, hotfix/* or a release tag. Current ref: ${{ github.ref }}"
               exit 1
               ;;
           esac
@@ -100,7 +96,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
