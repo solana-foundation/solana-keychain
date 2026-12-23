@@ -59,18 +59,10 @@ The released solana-go v2 supports v1 transactions, so every module requires:
 require github.com/solana-foundation/solana-go/v2 v2.0.0
 ```
 
-Until the first `go/...` version tags are published, `@latest` cannot resolve
-the in-repo `go/core` dependency. The signer modules use `replace` directives
-during development, and `replace` only applies to the main module — a signer is
-publishable only once its `require`s point at real released versions. The
-release sequence is therefore:
-
-1. Tag and push `go/core/vX.Y.Z` and `go/testutils/vX.Y.Z` (`core` has no
-   in-repo dependencies — not even in its tests — so it is always taggable
-   first).
-2. Run `just go-release-prep vX.Y.Z` to drop the `replace` directives and pin
-   the released versions in every signer module; commit.
-3. Tag and push `go/signers/<name>/vX.Y.Z` for each signer.
+The signer modules use `replace` directives during development, which Go
+ignores when a module is consumed as a dependency. Release Please pins the
+in-repo `require`s to the released version, and `Publish Go Modules (Manual)`
+tags every module (`go/<module>/vX.Y.Z`) once the release is approved.
 
 ## Quick Start
 

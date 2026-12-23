@@ -3,6 +3,10 @@ name: Publish Go Modules (Manual)
 on:
   workflow_dispatch:
     inputs:
+      tag:
+        description: 'Release tag to publish (empty publishes the head of the selected branch)'
+        required: false
+        type: string
       version:
         description: 'Version to release, without the leading v (e.g. 2.0.0)'
         required: true
@@ -48,6 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.sha }}
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
 
@@ -127,13 +132,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+          HEAD_SHA=$(git rev-parse HEAD)
           TAGS=()
           while read -r DIR; do
             TAG="$DIR/v$VERSION"
             if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
               TAGGED=$(git rev-parse "$TAG^{commit}")
-              if [ "$TAGGED" != "$GITHUB_SHA" ]; then
-                echo "::error::$TAG already points at $TAGGED but this run releases $GITHUB_SHA — bump the version instead of retagging"
+              if [ "$TAGGED" != "$HEAD_SHA" ]; then
+                echo "::error::$TAG already points at $TAGGED but this run releases $HEAD_SHA — bump the version instead of retagging"
                 exit 1
               fi
               echo "· tag $TAG already points at this commit"
