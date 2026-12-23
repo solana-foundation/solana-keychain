@@ -214,8 +214,8 @@ impl PqcSigner for GcpKmsPqcSigner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pqc::test_verify::{signed, verify_signature, DIGEST_LEN};
     use crate::pqc::PqcScheme;
+    use crate::test_util::pqc::{signed, verify_signature, DIGEST_LEN};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use fips204::ml_dsa_44::{PrivateKey, KG};
     use fips204::traits::{KeyGen, SerDes, Signer};

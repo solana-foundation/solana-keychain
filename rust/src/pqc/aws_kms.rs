@@ -286,8 +286,8 @@ fn external_mu(public_key: &[u8; MLDSA44_PUBLIC_KEY_LEN], message: &[u8]) -> [u8
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pqc::test_verify::{signed, verify_signature, DIGEST_LEN};
     use crate::pqc::PqcScheme;
+    use crate::test_util::pqc::{signed, verify_signature, DIGEST_LEN};
     use aws_sdk_kms::config::{BehaviorVersion as KmsBehaviorVersion, Builder, Credentials};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use fips204::ml_dsa_44::{PrivateKey, KG};

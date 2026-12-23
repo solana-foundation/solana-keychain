@@ -14,7 +14,7 @@ pub const AWS_KMS_PQC_REGION: &str = "AWS_KMS_PQC_REGION";
 mod tests {
     use std::env;
 
-    use crate::pqc::test_verify::{signed, verify_signature, DIGEST_LEN};
+    use crate::test_util::pqc::{signed, verify_signature, DIGEST_LEN};
     use dotenvy::dotenv;
     use fips204::ml_dsa_44::PublicKey;
     use fips204::traits::{SerDes, Verifier};

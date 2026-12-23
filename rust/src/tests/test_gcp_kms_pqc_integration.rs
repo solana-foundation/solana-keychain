@@ -17,7 +17,7 @@ pub const GCP_KMS_PQC_KEY_NAME: &str = "GCP_KMS_PQC_KEY_NAME";
 mod tests {
     use std::env;
 
-    use crate::pqc::test_verify::{signed, verify_signature, DIGEST_LEN};
+    use crate::test_util::pqc::{signed, verify_signature, DIGEST_LEN};
     use dotenvy::dotenv;
 
     use super::*;

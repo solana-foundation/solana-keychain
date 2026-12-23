@@ -145,8 +145,8 @@ impl PqcSigner for Falcon512Signer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pqc::test_verify::{signed, verify_signature, SignatureInvalid, DIGEST_LEN};
     use crate::pqc::PqcScheme;
+    use crate::test_util::pqc::{signed, verify_signature, SignatureInvalid, DIGEST_LEN};
 
     const DIGEST: [u8; DIGEST_LEN] = [7u8; DIGEST_LEN];
     const SEED: [u8; PQC_SEED_LEN] = [42u8; PQC_SEED_LEN];
