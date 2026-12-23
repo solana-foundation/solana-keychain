@@ -2,6 +2,14 @@
 
 use std::time::Duration;
 
+#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
+use aws_sdk_kms::config::SharedHttpClient;
+#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
+use aws_smithy_http_client::{
+    tls::{rustls_provider::CryptoMode, Provider},
+    Builder as SmithyHttpClientBuilder,
+};
+
 /// Optional timeout settings for signer HTTP clients.
 ///
 /// Unset values fall back to:
@@ -64,6 +72,19 @@ pub(crate) fn no_redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         attempt.error("redirects are not followed: a signer request carries provider credentials")
     })
+}
+
+/// Shared AWS KMS HTTPS client using rustls + ring.
+///
+/// The AWS SDK's default HTTPS client is wired to the aws-lc-rs rustls
+/// provider, which costs a ~140 s C build on every cold compile. Building the
+/// connector here selects ring instead, the provider the rest of the tree
+/// already uses.
+#[cfg(any(feature = "aws_kms", feature = "aws_kms_pqc"))]
+pub(crate) fn aws_kms_https_client() -> SharedHttpClient {
+    SmithyHttpClientBuilder::new()
+        .tls_provider(Provider::Rustls(CryptoMode::Ring))
+        .build_https()
 }
 
 #[cfg(test)]

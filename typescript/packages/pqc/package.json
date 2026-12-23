@@ -1,0 +1,90 @@
+{
+    "name": "@solana/keychain-pqc",
+    "author": "Solana Foundation",
+    "version": "2.1.0-beta.1",
+    "description": "Experimental, unaudited post-quantum (ML-DSA-44, Falcon-512) in-memory, AWS KMS and GCP Cloud KMS signers. For testing only.",
+    "license": "MIT",
+    "repository": "https://github.com/solana-foundation/solana-keychain",
+    "keywords": [
+        "solana",
+        "signing",
+        "post-quantum",
+        "pqc",
+        "ml-dsa",
+        "falcon",
+        "experimental"
+    ],
+    "type": "module",
+    "engines": {
+        "node": ">=20.19.0"
+    },
+    "sideEffects": false,
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./aws-kms": {
+            "types": "./dist/aws-kms-pqc-signer.d.ts",
+            "import": "./dist/aws-kms-pqc-signer.js"
+        },
+        "./gcp-kms": {
+            "types": "./dist/gcp-kms-pqc-signer.d.ts",
+            "import": "./dist/gcp-kms-pqc-signer.js"
+        }
+    },
+    "files": [
+        "dist",
+        "src"
+    ],
+    "scripts": {
+        "build": "tsc --build",
+        "clean": "rm -rf dist *.tsbuildinfo",
+        "prepack": "pnpm run build",
+        "test": "vitest run",
+        "test:unit": "vitest run --config ../../vitest.config.unit.ts",
+        "test:integration": "vitest run --config ../../vitest.config.integration.ts",
+        "test:watch": "vitest",
+        "test:watch:unit": "vitest --config ../../vitest.config.unit.ts",
+        "typecheck": "tsc --noEmit",
+        "test:treeshakability": "agadoo dist/index.js && agadoo dist/aws-kms-pqc-signer.js && agadoo dist/gcp-kms-pqc-signer.js"
+    },
+    "dependencies": {
+        "@noble/hashes": "2.4.0",
+        "@noble/post-quantum": "0.7.1",
+        "@solana/keychain-core": "workspace:*"
+    },
+    "peerDependencies": {
+        "@aws-sdk/client-kms": "^3.1076.0",
+        "@solana/addresses": ">=8.1.0",
+        "@solana/codecs-core": ">=8.1.0",
+        "@solana/codecs-strings": ">=8.1.0",
+        "@solana/keys": ">=8.1.0",
+        "@solana/signers": ">=8.1.0",
+        "@solana/transactions": ">=8.1.0",
+        "google-auth-library": "^10.9.1"
+    },
+    "peerDependenciesMeta": {
+        "@aws-sdk/client-kms": {
+            "optional": true
+        },
+        "google-auth-library": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "@aws-sdk/client-kms": "^3.1076.0",
+        "@solana/addresses": "8.6.0",
+        "@solana/codecs-core": "8.6.0",
+        "@solana/codecs-strings": "8.6.0",
+        "@solana/keys": "8.6.0",
+        "@solana/signers": "8.6.0",
+        "@solana/transactions": "8.6.0",
+        "google-auth-library": "^10.9.1"
+    },
+    "publishConfig": {
+        "access": "public"
+    }
+}

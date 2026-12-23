@@ -1,12 +1,13 @@
 set shell := ["bash", "-uc"]
 
-sdkv3 := "all,sdk-v3,unsafe-debug"
-sdkv4 := "all,sdk-v4,unsafe-debug"
-sdkv5 := "all,sdk-v5,unsafe-debug"
-sdkv3_int := "all,sdk-v3,unsafe-debug,integration-tests"
-sdkv4_int := "all,sdk-v4,unsafe-debug,integration-tests"
-sdkv5_int := "all,sdk-v5,unsafe-debug,integration-tests"
-integration_tests := "test_fireblocks_integration test_privy_integration test_turnkey_integration test_vault_integration test_aws_kms_integration test_fordefi_integration"
+sdkv3 := "all,pqc_all,sdk-v3,unsafe-debug"
+sdkv4 := "all,pqc_all,vector,sdk-v4,unsafe-debug"
+sdkv5 := "all,pqc_all,sdk-v5,unsafe-debug"
+sdkv3_int := "all,pqc_all,sdk-v3,unsafe-debug,integration-tests"
+sdkv4_int := "all,pqc_all,vector,sdk-v4,unsafe-debug,integration-tests"
+sdkv5_int := "all,pqc_all,sdk-v5,unsafe-debug,integration-tests"
+integration_tests := "test_fireblocks_integration test_privy_integration test_turnkey_integration test_vault_integration test_aws_kms_integration test_aws_kms_pqc_integration test_gcp_kms_integration test_gcp_kms_pqc_integration test_fordefi_integration"
+sdkv4_integration_tests := integration_tests + " test_vector_integration"
 
 # The Ledger backend's recipes live with its code. See the forwarders below.
 mod ledger 'rust/src/ledger/justfile'
@@ -42,9 +43,9 @@ rust-fmt:
 
 [working-directory: 'rust']
 rust-build:
-    cargo build --no-default-features --features all,sdk-v3
-    cargo build --no-default-features --features all,sdk-v4
-    cargo build --no-default-features --features all,sdk-v5
+    cargo build --no-default-features --features all,pqc_all,sdk-v3
+    cargo build --no-default-features --features all,pqc_all,vector,sdk-v4
+    cargo build --no-default-features --features all,pqc_all,sdk-v5
 
 [working-directory: 'rust']
 rust-test:
@@ -140,7 +141,7 @@ rust-test-integration:
     for test in {{ integration_tests }}; do
         cargo test --no-default-features --features {{ sdkv3_int }} "tests::${test}::"
     done
-    for test in {{ integration_tests }}; do
+    for test in {{ sdkv4_integration_tests }}; do
         cargo test --no-default-features --features {{ sdkv4_int }} "tests::${test}::"
     done
     for test in {{ integration_tests }}; do
@@ -218,7 +219,7 @@ ts-test-integration:
     vault write transit/restore/solana-test-key backup=@"../rust/src/tests/vault-test-key.b64" >/dev/null 2>&1 || true
 
     echo "Running TypeScript integration tests..."
-    pnpm -F @solana/keychain-fireblocks -F @solana/keychain-fordefi -F @solana/keychain-privy -F @solana/keychain-turnkey -F @solana/keychain-utila -F @solana/keychain-vault test:integration
+    pnpm -F @solana/keychain-fireblocks -F @solana/keychain-fordefi -F @solana/keychain-privy -F @solana/keychain-turnkey -F @solana/keychain-utila -F @solana/keychain-vault -F @solana/keychain-vector test:integration
 
 # ===========================================================
 # ========================== Python =========================
@@ -520,7 +521,7 @@ publish-ts package="all" branch="":
     #!/usr/bin/env bash
     set -euo pipefail
     command -v gh >/dev/null || { echo "Install gh: https://cli.github.com"; exit 1; }
-    valid="all core aws-kms cdp crossmint dfns fireblocks fordefi gcp-kms memory openfort para privy turnkey utila vault keychain"
+    valid="all core aws-kms cdp crossmint dfns fireblocks fordefi gcp-kms memory openfort para privy turnkey utila vault keychain pqc vector"
     if ! echo " $valid " | grep -q " {{package}} "; then
         echo "Error: invalid package '{{package}}'. Valid: $valid"
         exit 1
