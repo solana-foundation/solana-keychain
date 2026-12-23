@@ -2,9 +2,9 @@ name: Security
 
 on:
   push:
-    branches: [main, feat/pqc-signers]
+    branches: [main]
   pull_request:
-    branches: [main, feat/pqc-signers]
+    branches: [main]
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
