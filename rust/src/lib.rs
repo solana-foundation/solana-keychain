@@ -29,9 +29,9 @@
 //! - `all`: Enable all signer backends
 //!
 //! ## SDK Version Selection
-//! - `sdk-v2` (default): Use Solana SDK v2.3.x
 //! - `sdk-v3`: Use Solana SDK v3.x
-//! - `sdk-v4`: Use Solana SDK v4.x
+//! - `sdk-v4` (default): Use Solana SDK v4.x
+//! - `sdk-v5`: Use Solana SDK v5.x
 //!
 //! **Note**: Only one SDK version can be enabled at a time.
 
@@ -181,8 +181,8 @@ compile_error!(
     "At least one signer backend feature must be enabled: memory, vault, privy, turnkey, aws_kms, fireblocks, gcp_kms, cdp, para, dfns, crossmint, openfort, utila, fordefi, ledger, memory_pqc, aws_kms_pqc, gcp_kms_pqc, or vector"
 );
 
-#[cfg(all(feature = "vector", any(feature = "sdk-v2", feature = "sdk-v3")))]
-compile_error!("The vector feature requires sdk-v4: Vector transactions are V1.");
+#[cfg(all(feature = "vector", any(feature = "sdk-v3", feature = "sdk-v5")))]
+compile_error!("The vector feature requires sdk-v4: vector-signer builds on solana-message 4.");
 
 /// Unified signer enum supporting multiple backends
 pub enum Signer {

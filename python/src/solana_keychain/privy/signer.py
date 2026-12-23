@@ -18,6 +18,7 @@ from solana_keychain.core.http import (
     probe_availability,
 )
 from solana_keychain.core.signature_util import (
+    decode_base64_canonical,
     extract_and_verify_returned_signature,
     verify_returned_signature,
 )
@@ -160,7 +161,7 @@ class PrivySigner(TransactionSigner):
         if not isinstance(signature_b64, str):
             raise SignerError(SignerErrorCode.REMOTE_API_ERROR, "No signature in Privy response")
         try:
-            signature_bytes = base64.b64decode(signature_b64, validate=True)
+            signature_bytes = decode_base64_canonical(signature_b64)
         except Exception:
             raise SignerError(
                 SignerErrorCode.SERIALIZATION_ERROR,

@@ -1,7 +1,7 @@
 use crate::test_util::create_test_transaction;
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 use crate::test_util::create_test_v1_transaction;
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 use base64::Engine;
 
 use super::*;
@@ -86,7 +86,7 @@ async fn test_sign_transaction() {
     assert_eq!(tx.signatures[0], signature);
 }
 
-#[cfg(feature = "sdk-v4")]
+#[cfg(any(feature = "sdk-v4", feature = "sdk-v5"))]
 #[cfg_attr(miri, ignore)]
 #[tokio::test]
 async fn test_sign_v1_transaction() {

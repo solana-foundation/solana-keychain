@@ -22,9 +22,9 @@ test:
 # but CI includes it. Run this before pushing.
 [working-directory: '../..']
 lint:
-    cargo clippy --all-targets --no-default-features --features all,sdk-v2,unsafe-debug,integration-tests,ledger -- -D warnings
     cargo clippy --all-targets --no-default-features --features all,sdk-v3,unsafe-debug,integration-tests,ledger -- -D warnings
     cargo clippy --all-targets --no-default-features --features all,sdk-v4,unsafe-debug,integration-tests,ledger -- -D warnings
+    cargo clippy --all-targets --no-default-features --features all,sdk-v5,unsafe-debug,integration-tests,ledger -- -D warnings
 
 # What solana-remote-wallet version did the graph resolve? Device support depends
 # on it; backend errors point here rather than cargo commands.

@@ -28,6 +28,15 @@ def verify_returned_signature(
     return signature
 
 
+def decode_base64_canonical(encoded: str) -> bytes:
+    """Decode padded standard base64, rejecting every form ``base64.b64encode``
+    would not produce, as Rust's ``signature_from_base64`` does."""
+    decoded = base64.b64decode(encoded, validate=True)
+    if base64.b64encode(decoded).decode("ascii") != encoded:
+        raise binascii.Error("Non-canonical base64")
+    return decoded
+
+
 def _deserialize_returned_transaction(
     returned_transaction_bytes: bytes, provider_name: str
 ) -> VersionedTransaction:

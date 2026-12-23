@@ -1,4 +1,5 @@
 import base64
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -15,7 +16,7 @@ from solana_keychain import (
 )
 from solana_keychain.core import signed_message_bytes
 from solana_keychain.vault.signer import _strip_vault_signature_prefix
-from tests.util import create_test_transaction
+from tests.util import NON_CANONICAL_BASE64, create_test_transaction
 
 VAULT_ADDR = "https://vault.example.com"
 VAULT_TOKEN = "test-token"
@@ -148,6 +149,22 @@ async def test_sign_message_undecodable_signature() -> None:
     )
     with pytest.raises(SignerError) as excinfo:
         await make_signer().sign_message(b"hello")
+    assert excinfo.value.code == SignerErrorCode.SERIALIZATION_ERROR
+
+
+@respx.mock
+@pytest.mark.parametrize("transform", NON_CANONICAL_BASE64)
+async def test_sign_message_rejects_non_canonical_signature_base64(
+    transform: Callable[[str], str],
+) -> None:
+    keypair = Keypair()
+    message = b"vault-message"
+    signature = keypair.sign_message(message)
+    mock_sign_response(transform(base64.b64encode(bytes(signature)).decode("ascii")))
+
+    signer = make_signer(public_key=str(keypair.pubkey()))
+    with pytest.raises(SignerError) as excinfo:
+        await signer.sign_message(message)
     assert excinfo.value.code == SignerErrorCode.SERIALIZATION_ERROR
 
 

@@ -579,6 +579,18 @@ describe('createPrivySigner', () => {
                 message: expect.stringContaining('Missing signature in Privy response'),
             });
         });
+
+        it('throws SERIALIZATION_ERROR when the signature is not canonical base64', async () => {
+            const keyPair = await generateKeyPairSigner();
+            setupMockWalletResponse(keyPair.address);
+            const signer = await createPrivySigner(mockConfig);
+            setupMockSignMessageResponse('A'.repeat(86));
+
+            const message = createSignableMessage(new Uint8Array([1, 2, 3, 4]));
+            await expect(signer.signMessages([message])).rejects.toMatchObject({
+                code: 'SIGNER_SERIALIZATION_ERROR',
+            });
+        });
     });
 
     describe('signTransactions', () => {

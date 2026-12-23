@@ -1,8 +1,9 @@
 import { Address, assertIsAddress } from '@solana/addresses';
-import { getBase64Decoder, getBase64Encoder } from '@solana/codecs-strings';
+import { getBase64Decoder } from '@solana/codecs-strings';
 import {
     addressFromSpkiPem,
     assertSignatureValid,
+    canonicalBase64Encoder,
     createSignatureDictionary,
     ED25519_SIGNATURE_LENGTH,
     fetchSignerJson,
@@ -26,7 +27,6 @@ import { GoogleAuth } from 'google-auth-library';
 
 import type { GcpKmsSignerConfig } from './types.js';
 
-let base64Encoder: ReturnType<typeof getBase64Encoder> | undefined;
 let base64Decoder: ReturnType<typeof getBase64Decoder> | undefined;
 
 /**
@@ -186,8 +186,7 @@ class GcpKmsSigner<TAddress extends string = string>
                 });
             }
 
-            base64Encoder ||= getBase64Encoder();
-            const signature = new Uint8Array(base64Encoder.encode(response.signature));
+            const signature = canonicalBase64Encoder(response.signature);
             if (signature.length !== ED25519_SIGNATURE_LENGTH) {
                 throwSignerError(SignerErrorCode.SIGNING_FAILED, {
                     message: `Invalid signature length: expected ${ED25519_SIGNATURE_LENGTH} bytes, got ${signature.length}`,

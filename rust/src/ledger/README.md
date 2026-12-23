@@ -245,7 +245,7 @@ the table below uses.
 | Command | Needs a device | What it covers |
 |---|---|---|
 | `just rust-test` | no | Full matrix including the backend's unit tests |
-| `just ledger::lint` | no | Clippy over sdk-v2/v3/v4 **with this backend enabled** |
+| `just ledger::lint` | no | Clippy over sdk-v3/v4/v5 **with this backend enabled** |
 | `just rust-test-ledger` | optional | Hardware suite; skips cleanly when nothing is attached |
 | `just rust-test-ledger-conformance` | no (network) | Envelope layout against upstream app source |
 | `just rust-ledger-open-app` | yes | Dashboard auto-launch by hand |

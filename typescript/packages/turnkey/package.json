@@ -53,13 +53,13 @@
         "@solana/transactions": ">=8.1.0"
     },
     "devDependencies": {
-        "@solana/addresses": "8.3.0",
+        "@solana/addresses": "8.6.0",
         "@solana/codecs-core": "8.3.0",
         "@solana/codecs-strings": "8.3.0",
         "@solana/keychain-test-utils": "workspace:*",
-        "@solana/keys": "8.3.0",
-        "@solana/signers": "8.3.0",
-        "@solana/transactions": "8.3.0",
+        "@solana/keys": "8.6.0",
+        "@solana/signers": "8.6.0",
+        "@solana/transactions": "8.6.0",
         "dotenv": "^17.4.2"
     },
     "publishConfig": {

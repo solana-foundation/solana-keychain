@@ -18,7 +18,10 @@ from solana_keychain.core.http import (
     normalize_base_url,
     probe_availability,
 )
-from solana_keychain.core.signature_util import verify_returned_signature
+from solana_keychain.core.signature_util import (
+    decode_base64_canonical,
+    verify_returned_signature,
+)
 from solana_keychain.core.signer import SignedTransaction, TransactionSigner
 from solana_keychain.core.transaction_util import (
     add_signature_to_transaction,
@@ -93,9 +96,7 @@ class VaultSigner(TransactionSigner):
         if not isinstance(signature_b64, str):
             raise SignerError(SignerErrorCode.REMOTE_API_ERROR, "No signature in Vault response")
         try:
-            signature_bytes = base64.b64decode(
-                _strip_vault_signature_prefix(signature_b64), validate=True
-            )
+            signature_bytes = decode_base64_canonical(_strip_vault_signature_prefix(signature_b64))
         except Exception:
             raise SignerError(
                 SignerErrorCode.SERIALIZATION_ERROR, "Failed to decode signature"

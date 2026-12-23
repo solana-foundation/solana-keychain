@@ -249,7 +249,7 @@ describe('createVaultSigner', () => {
 
     describe('signMessages', () => {
         it('should sign a message successfully', async () => {
-            const mockSignature = 'vault:v1:' + 'a'.repeat(86); // Base64 encoded signature
+            const mockSignature = 'vault:v1:' + 'A'.repeat(86) + '=='; // Base64 encoded signature
             const mockResponse = {
                 data: {
                     signature: mockSignature,
@@ -336,8 +336,27 @@ describe('createVaultSigner', () => {
             await expect(signer.signMessages([message])).rejects.toThrow('Missing signature in Vault response');
         });
 
+        it('should reject a non-canonical base64 signature', async () => {
+            vi.mocked(fetch).mockResolvedValueOnce(
+                new Response(JSON.stringify({ data: { signature: 'vault:v1:' + 'A'.repeat(86) } }), {
+                    status: 200,
+                }),
+            );
+
+            const signer = createVaultSigner(mockConfig);
+            const message = {
+                content: new Uint8Array([1, 2, 3, 4]),
+                signatures: {},
+            };
+
+            await expect(signer.signMessages([message])).rejects.toMatchObject({
+                code: 'SIGNER_SERIALIZATION_ERROR',
+                message: expect.stringContaining('Failed to decode Vault signature base64'),
+            });
+        });
+
         it('should handle signature without vault prefix', async () => {
-            const mockSignature = 'a'.repeat(86); // Base64 encoded signature without prefix
+            const mockSignature = 'A'.repeat(86) + '=='; // Base64 encoded signature without prefix
             const mockResponse = {
                 data: {
                     signature: mockSignature,
@@ -362,8 +381,8 @@ describe('createVaultSigner', () => {
 
         it('should handle signature with higher vault version prefixes', async () => {
             const mockResponses = [
-                { data: { signature: `vault:v2:${'a'.repeat(86)}` } },
-                { data: { signature: `vault:v3:${'a'.repeat(86)}` } },
+                { data: { signature: `vault:v2:${'A'.repeat(86)}==` } },
+                { data: { signature: `vault:v3:${'A'.repeat(86)}==` } },
             ];
 
             vi.mocked(fetch)
@@ -397,7 +416,7 @@ describe('createVaultSigner', () => {
         });
 
         it('should apply request delay for multiple messages', async () => {
-            const mockSignature = 'vault:v1:' + 'a'.repeat(86);
+            const mockSignature = 'vault:v1:' + 'A'.repeat(86) + '==';
             const mockResponse = {
                 data: {
                     signature: mockSignature,
@@ -436,7 +455,7 @@ describe('createVaultSigner', () => {
 
     describe('signTransactions', () => {
         it('should sign a transaction successfully', async () => {
-            const mockSignature = 'vault:v1:' + 'a'.repeat(86);
+            const mockSignature = 'vault:v1:' + 'A'.repeat(86) + '==';
             const mockResponse = {
                 data: {
                     signature: mockSignature,

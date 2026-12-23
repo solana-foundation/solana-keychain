@@ -6,7 +6,7 @@ One `SolanaSigner` contract over 14 backends in Rust, TypeScript, Python and Go,
 
 Always use `just`, never raw `cargo`/`pnpm`/`pytest`/`go test`: the recipes encode flags those get wrong.
 
-- `just rust-test` runs the `sdk-v2`, `sdk-v3` and `sdk-v4` matrices. `cargo test --all-features` fails: the SDK features are mutually exclusive.
+- `just rust-test` runs the `sdk-v3`, `sdk-v4` and `sdk-v5` matrices. `cargo test --all-features` fails: the SDK features are mutually exclusive.
 - `just ts-treeshake` after touching TS exports; every package and the umbrella must stay tree-shakable.
 - Integration recipes spawn their own local `vault server -dev` and load `.env`. Never start Vault or pass secrets yourself.
 - Releasing: check version consistency across **all** crates and packages.
@@ -35,8 +35,8 @@ Consumer-facing summary in [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md); kee
 - **CDP** accepts UTF-8 message payloads only, and needs its `network` config set to sign a transaction carrying address lookup tables: CDP resolves the tables server-side, so signing one without it fails locally.
 - **Turnkey** response `r,s` must be left-padded to 32 bytes each before concatenation.
 - **GCP KMS** uses PureEdDSA with `EC_SIGN_ED25519`.
-- **Serialization** goes through the language's transaction helper, never `bincode`/`MarshalBinary` directly (`sdk-v4` needs `wincode` for v1; Python has `signed_message_bytes()` for the bytes a signature covers, never hand-roll the version prefix).
-- **v1 transactions** require Rust `sdk-v4` and solana-go v2; they are unrepresentable under `sdk-v2`/`sdk-v3`.
+- **Serialization** goes through the language's transaction helper, never `bincode`/`MarshalBinary` directly (`sdk-v4` and `sdk-v5` need `wincode` for v1; Python has `signed_message_bytes()` for the bytes a signature covers, never hand-roll the version prefix).
+- **v1 transactions** require Rust `sdk-v4` or `sdk-v5` and solana-go v2; they are unrepresentable under `sdk-v3`.
 - **Remote calls** go through the core HTTP helper (`fetchSignerJson`, `fetch_signer_json`, `core.NewHTTPClient`), which owns the error pipeline, sanitization, redirect rejection and timeouts. Batch signing uses the core staggered helper.
 - **Unit tests mock HTTP** (`wiremock`, `respx`, `httptest`); no live API calls. Integration suites are marker/tag-gated and skip themselves when unconfigured.
 - **Python extras:** the root `__init__.py` must never eagerly import a backend whose deps sit behind an optional extra, and such a backend must raise "install `solana-keychain[<extra>]`". New backends go in `keychain.py`'s `_BACKENDS` table.

@@ -19,7 +19,7 @@ Parts of this codebase are covered by a third-party audit. Audit status, the aud
 
 ## Development setup
 
-Use `just`. The recipes encode flags that are easy to get wrong by hand: `just rust-test` runs the `sdk-v2`, `sdk-v3`, and `sdk-v4` matrices, whereas `cargo test --all-features` fails outright because the SDK features are mutually exclusive.
+Use `just`. The recipes encode flags that are easy to get wrong by hand: `just rust-test` runs the `sdk-v3`, `sdk-v4`, and `sdk-v5` matrices, whereas `cargo test --all-features` fails outright because the SDK features are mutually exclusive.
 
 ```sh
 just build              # all four languages
@@ -74,7 +74,7 @@ Open an issue first. New backends need a maintainer-side CI preparation step, ha
 
 Fill in every section of the pull request template: the problem, the approach, how you tested it, and the [AI disclosure](#disclosure). Link related issues and call out behavior changes, compatibility concerns, or follow-up work. CI fails the PR until the disclosure is declared.
 
-Use [Conventional Commits](https://www.conventionalcommits.org/) for commit and PR titles, scoped by backend or language where it helps (`fix(turnkey):`, `feat(python):`).
+Use [Conventional Commits](https://www.conventionalcommits.org/) for commit and PR titles, scoped by backend or language where it helps (`fix(turnkey):`, `feat(python):`). The type determines the version bump of each language the commit touches (`feat:` minor, `fix:` patch, `!` or `BREAKING CHANGE:` major).
 
 Branch and target rules:
 
@@ -117,7 +117,7 @@ Tool attribution left in a PR (a `Generated with Claude Code` footer, a `Co-Auth
 This repository ships configuration that makes AI-assisted work go better, and you are welcome to use it:
 
 - [CLAUDE.md](CLAUDE.md) carries the commands, the security standing, and the cross-language gotchas that the code alone does not teach.
-- [.claude/skills/](.claude/skills/) contains guides for the repository's multi-step workflows: `add-signer-ci` for wiring CI for a forked backend PR, `release` and `complete-release` for cutting a release.
+- [.claude/skills/](.claude/skills/) contains guides for the repository's multi-step workflows: `add-signer-ci` for wiring CI for a forked backend PR.
 
 Keep these current. If you learn something during your change that the next contributor would need (a failure mode, a non-obvious constraint), a line in the relevant `CLAUDE.md` is worth more than a comment buried in the diff.
 

@@ -4,6 +4,7 @@ import {
     addressFromEd25519Key,
     assertHttpsUrl,
     assertSignatureValid,
+    canonicalBase64Encoder,
     createSignatureDictionary,
     ED25519_SIGNATURE_LENGTH,
     fetchSignerJson,
@@ -124,10 +125,9 @@ class VaultSigner<TAddress extends string = string>
 
         let sigBytes: Uint8Array;
         try {
-            base64Encoder ||= getBase64Encoder();
-            sigBytes = new Uint8Array(base64Encoder.encode(base64Signature));
+            sigBytes = canonicalBase64Encoder(base64Signature);
         } catch (error) {
-            return throwSignerError(SignerErrorCode.PARSING_ERROR, {
+            return throwSignerError(SignerErrorCode.SERIALIZATION_ERROR, {
                 cause: error,
                 message: 'Failed to decode Vault signature base64',
             });

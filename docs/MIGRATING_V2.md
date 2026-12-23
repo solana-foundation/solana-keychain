@@ -46,7 +46,7 @@ let signature = signer
 
 ### Transactions are versioned
 
-`sign_transaction` takes `&mut VersionedTransaction` instead of `&mut Transaction`. Convert a legacy transaction at the call site with `.into()`. Legacy and v0 work on every SDK feature; v1 transactions require `sdk-v4`.
+`sign_transaction` takes `&mut VersionedTransaction` instead of `&mut Transaction`. Convert a legacy transaction at the call site with `.into()`. Legacy and v0 work on every SDK feature; v1 transactions require `sdk-v4` or `sdk-v5`.
 
 ### Crossmint is sending-only
 

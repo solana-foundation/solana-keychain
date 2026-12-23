@@ -988,9 +988,21 @@ async fn test_fordefi_native_sign_transaction_missing_raw_transaction() {
 
     let tx = create_test_transaction(&pubkey);
     let result = signer.sign_and_send_transaction(&tx).await;
+    let requests = mock_server.received_requests().await.unwrap();
+    let sent_key = requests[0]
+        .headers
+        .get("x-idempotence-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     match result.unwrap_err() {
-        SignerError::BroadcastUnconfirmed { provider_tx_id, .. } => {
+        SignerError::BroadcastUnconfirmed {
+            provider_tx_id,
+            idempotency_key,
+            ..
+        } => {
             assert_eq!(provider_tx_id.as_deref(), Some("native-tx-no-raw"));
+            assert!(sent_key.is_some());
+            assert_eq!(idempotency_key, sent_key);
         }
         other => panic!("Expected BroadcastUnconfirmed, got: {other:?}"),
     }
