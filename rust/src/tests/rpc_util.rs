@@ -156,3 +156,41 @@ pub async fn get_account_info(
         .ok_or("getAccountInfo response missing data")?;
     Ok((Some(STANDARD.decode(data)?), slot))
 }
+
+/// Fetch an account's owner and data (`None` when it does not exist) via
+/// `getAccountInfo` at `confirmed`.
+pub async fn get_account_owner_and_data(
+    rpc_url: &str,
+    address: &str,
+) -> Result<Option<(String, Vec<u8>)>, Box<dyn Error>> {
+    let request_body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "getAccountInfo",
+        "params": [address, { "encoding": "base64", "commitment": "confirmed" }]
+    });
+
+    let response_json: serde_json::Value = reqwest::Client::new()
+        .post(rpc_url)
+        .json(&request_body)
+        .send()
+        .await?
+        .json()
+        .await?;
+
+    if let Some(error) = response_json.get("error") {
+        return Err(format!("getAccountInfo RPC error: {error}").into());
+    }
+
+    let value = &response_json["result"]["value"];
+    if value.is_null() {
+        return Ok(None);
+    }
+    let owner = value["owner"]
+        .as_str()
+        .ok_or("getAccountInfo response missing owner")?;
+    let data = value["data"][0]
+        .as_str()
+        .ok_or("getAccountInfo response missing data")?;
+    Ok(Some((owner.to_string(), STANDARD.decode(data)?)))
+}

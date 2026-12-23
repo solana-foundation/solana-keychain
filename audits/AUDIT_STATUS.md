@@ -44,6 +44,10 @@ git show --stat 6461a18
 - **Vector signer**: not audited, experimental, for testing only. Added after the
   audited-through commit, so the unaudited delta shows it. Covers `rust/src/vector`
   (opt-in `vector` feature) and `typescript/packages/vector` (`@solana/keychain-vector`).
+- **Programmatic signer**: not audited, experimental, for testing only. Added after the
+  audited-through commit, so the unaudited delta shows it. Covers `rust/src/programmatic`
+  (opt-in `programmatic` feature). The SPL Programmatic Signer program it targets is also
+  unaudited.
 
 ## Previous Audits
 

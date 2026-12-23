@@ -367,6 +367,7 @@ whether it can sign arbitrary bytes is fixed per backend:
 | fordefi native manual (`FordefiNativeManualSigner`) | `ModifyingSigner` | yes |
 | ledger | `TransactionSigner` | yes, but over the off-chain envelope (see below) |
 | vector, experimental (`VectorSigner`, see [its README](src/vector/README.md)) | `ModifyingSigner` | `SigningFailed` |
+| programmatic, experimental (`ProgrammaticSigner`, see [its README](src/programmatic/README.md)) | `ModifyingSigner` | `SigningFailed` |
 
 Crossmint executes every approved transaction server-side and exposes no
 sign-only API, so it is a `SendingSigner` only. It may rewrite the

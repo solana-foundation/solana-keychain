@@ -15,6 +15,8 @@ pub mod test_ledger_integration;
 pub mod test_openfort_integration;
 pub mod test_para_integration;
 pub mod test_privy_integration;
+#[cfg(all(feature = "programmatic", feature = "sdk-v5"))]
+pub mod test_programmatic_integration;
 pub mod test_turnkey_integration;
 pub mod test_utila_integration;
 pub mod test_vault_integration;
