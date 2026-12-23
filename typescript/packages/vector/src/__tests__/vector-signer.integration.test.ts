@@ -1,8 +1,13 @@
+import {
+    createCloseInstruction,
+    deserializeVectorAccount,
+    prepare,
+    vector as vectorAccount,
+} from '@blueshift-gg/vector';
 import { getTransferSolInstruction } from '@solana-program/system';
 import { createMemorySignerFromPrivateKeyString } from '@solana/keychain-memory';
-import { generateMemoryPqcSigner, type PqcScheme } from '@solana/keychain-pqc';
+import { generateMemoryPqcSigner } from '@solana/keychain-pqc';
 import {
-    AccountRole,
     type Address,
     appendTransactionMessageInstructions,
     type Base64EncodedWireTransaction,
@@ -21,18 +26,14 @@ import {
     signTransactionMessageWithSigners,
     type TransactionSigner,
 } from '@solana/kit';
+import { PublicKey } from '@solana/web3.js';
 import { config } from 'dotenv';
 import { describe, expect, it } from 'vitest';
 
-import { createVectorSigner, VECTOR_PROGRAM_ADDRESS, type VectorNonceSource } from '../index.js';
-import {
-    advanceDigest,
-    createAdvanceInstruction,
-    createPassthroughInstruction,
-    NEVER_EXPIRES,
-    signedMessage,
-} from '../program.js';
-import { SIGNATURE_LEN, SYSTEM_PROGRAM } from './fixtures.js';
+import { createVectorSigner, type VectorNonceSource } from '../index.js';
+import { vectorKey } from '../keys.js';
+import { fromLegacyInstruction } from '../vector-signer.js';
+import { NEVER_EXPIRES } from './fixtures.js';
 
 config();
 
@@ -44,21 +45,12 @@ const TEST_TIMEOUT_MS = 300_000;
 const CONFIRMATION_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 2_000;
 const ACCOUNT_POLL_ATTEMPTS = 30;
-const NONCE_LEN = 32;
-const INITIALIZE_DISCRIMINATOR = 2;
-const CLOSE_DISCRIMINATOR = 4;
-
-/** The scheme byte, and how many `Initialize` instructions create the account at full size. */
-const PROGRAM_SCHEME: Record<PqcScheme, { id: number; initializeCalls: number }> = {
-    Falcon512: { id: 4, initializeCalls: 1 },
-    MlDsa44: { id: 5, initializeCalls: 3 },
-};
 
 const rpc = createSolanaRpc(RPC_URL);
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** The Vector account's nonce, the first 32 bytes of its data, and the slot the RPC read it at. */
+/** The Vector account's nonce, and the slot the RPC read it at. */
 const rpcNonceSource: VectorNonceSource = async (vector, config) => {
     const { context, value } = await rpc
         .getAccountInfo(vector, { commitment: 'confirmed', encoding: 'base64' })
@@ -66,11 +58,8 @@ const rpcNonceSource: VectorNonceSource = async (vector, config) => {
     if (!value) {
         throw new Error('Vector account missing');
     }
-    const data = getBase64Encoder().encode(value.data[0]);
-    if (data.length < NONCE_LEN) {
-        throw new Error('Vector account header invalid');
-    }
-    return { nonce: new Uint8Array(data.subarray(0, NONCE_LEN)), slot: context.slot };
+    const { nonce } = deserializeVectorAccount(new Uint8Array(getBase64Encoder().encode(value.data[0])));
+    return { nonce, slot: context.slot };
 };
 
 async function sendWireTransaction(wireTransaction: Base64EncodedWireTransaction): Promise<void> {
@@ -136,20 +125,6 @@ async function waitForAccount(
     throw new Error(`${vector} did not reach the expected state`);
 }
 
-function initializeInstructions(payer: Address, vector: Address, scheme: PqcScheme, identity: Uint8Array) {
-    const { id, initializeCalls } = PROGRAM_SCHEME[scheme];
-    const accounts = [
-        { address: payer, role: AccountRole.WRITABLE_SIGNER },
-        { address: vector, role: AccountRole.WRITABLE },
-        { address: SYSTEM_PROGRAM, role: AccountRole.READONLY },
-    ];
-    const instruction = (data: Uint8Array) => ({ accounts, data, programAddress: VECTOR_PROGRAM_ADDRESS });
-    return [
-        instruction(Uint8Array.of(INITIALIZE_DISCRIMINATOR, id, ...identity)),
-        ...Array.from({ length: initializeCalls - 1 }, () => instruction(Uint8Array.of(INITIALIZE_DISCRIMINATOR))),
-    ];
-}
-
 describe.each(['MlDsa44', 'Falcon512'] as const)('VectorSigner integration %s', scheme => {
     it.skipIf(!FEE_PAYER_KEY)(
         'transfers from the system PDA, then closes the account',
@@ -157,12 +132,12 @@ describe.each(['MlDsa44', 'Falcon512'] as const)('VectorSigner integration %s', 
             const feePayer = await createMemorySignerFromPrivateKeyString(FEE_PAYER_KEY!);
             const payer = feePayer.address;
             const { signer: pqc } = generateMemoryPqcSigner(scheme);
-            const identity = pqc.pqcPublicKey().bytes;
+            const account = vectorAccount(vectorKey(pqc.pqcPublicKey())!);
             const signer = await createVectorSigner({ nonceSource: rpcNonceSource, signer: pqc });
             const vector = signer.address;
 
             await payAndLand(feePayer, [
-                ...initializeInstructions(payer, vector, scheme, identity),
+                ...account.initialize(new PublicKey(payer)).map(fromLegacyInstruction),
                 getTransferSolInstruction({
                     amount: SYSTEM_PDA_FUNDING,
                     destination: signer.systemAddress,
@@ -183,30 +158,14 @@ describe.each(['MlDsa44', 'Falcon512'] as const)('VectorSigner integration %s', 
                 current => current !== undefined && current.some((byte, index) => byte !== initialNonce![index]),
             );
 
-            const close = createPassthroughInstruction(
-                vector,
-                [{ address: vector, system: false }],
-                [
-                    {
-                        accounts: [
-                            { address: vector, role: AccountRole.WRITABLE },
-                            { address: payer, role: AccountRole.WRITABLE },
-                        ],
-                        data: Uint8Array.of(CLOSE_DISCRIMINATOR),
-                        programAddress: VECTOR_PROGRAM_ADDRESS,
-                    },
-                ],
-            );
-            const digest = await advanceDigest({
-                feePayer: payer,
-                nonce: nonce!,
-                passthrough: close,
-                signatureLen: SIGNATURE_LEN[scheme],
+            const close = prepare({
+                feePayer: new PublicKey(payer),
+                instructions: [createCloseInstruction(account.address, new PublicKey(payer))],
+                signers: [account.at(nonce!)],
                 validUntil: NEVER_EXPIRES,
-                vector,
             });
-            const signature = await pqc.signPqc(signedMessage(digest));
-            await payAndLand(feePayer, [createAdvanceInstruction(vector, NEVER_EXPIRES, signature.bytes), close]);
+            const signature = await pqc.signPqc(close.messages[0]!);
+            await payAndLand(feePayer, close.finish([Uint8Array.from(signature.bytes)]).map(fromLegacyInstruction));
 
             expect(await waitForAccount(vector, current => current === undefined)).toBeUndefined();
         },

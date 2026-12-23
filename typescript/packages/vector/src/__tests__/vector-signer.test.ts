@@ -30,30 +30,34 @@ import {
     type V1CompiledTransactionMessage,
     verifySignature,
 } from '@solana/kit';
+import { prepare, vector } from '@blueshift-gg/vector';
+import { PublicKey } from '@solana/web3.js';
 import { describe, expect, it } from 'vitest';
 
 import {
     createVectorSigner,
     DEFAULT_VALID_FOR_SLOTS,
-    VECTOR_PROGRAM_ADDRESS,
     type VectorExpiry,
     type VectorNonceSource,
     type VectorSigner,
 } from '../index.js';
-import { advanceDigest, NEVER_EXPIRES, signedMessage } from '../program.js';
+import { vectorKey } from '../keys.js';
+import { toLegacyInstruction } from '../vector-signer.js';
 import {
     ADVANCE_DISCRIMINATOR,
     BLOCKHASH,
     catchSignerError,
     decodeMessage,
+    digestOf,
     INSTRUCTIONS_SYSVAR,
     LAST_VALID_BLOCK_HEIGHT,
+    NEVER_EXPIRES,
     newAddress,
     NOBLE,
     PASSTHROUGH_DISCRIMINATOR,
     SCHEMES,
-    signatureOf,
     SIGNATURE_LEN,
+    signedMessage,
     STATE,
     stubNonceSource,
     SYSTEM_PROGRAM,
@@ -61,6 +65,8 @@ import {
     TRANSFER_DATA,
     V1_CONFIG,
     v1Transaction,
+    VECTOR_PROGRAM_ADDRESS,
+    VERIFIER,
     validUntilOf,
 } from './fixtures.js';
 
@@ -92,13 +98,31 @@ async function rejection(signer: VectorSigner, instructions: readonly Instructio
     return await catchSignerError(() => rewrite(signer, instructions, feePayer));
 }
 
+/** The digest Vector defines for `instructions` run as `scheme`'s test account. */
+function upstreamDigest(
+    scheme: PqcScheme,
+    feePayer: Address,
+    instructions: readonly Instruction[],
+    validUntil: bigint,
+): Uint8Array {
+    const account = vector(vectorKey(pqc(scheme).pqcPublicKey())!);
+    return prepare({
+        feePayer: new PublicKey(feePayer),
+        instructions: instructions.map(instruction =>
+            toLegacyInstruction({ accounts: [], data: new Uint8Array(), ...instruction } as never),
+        ),
+        signers: [account.at(Uint8Array.from(STATE.nonce))],
+        validUntil,
+    }).digest;
+}
+
 /** Claims one key and signs with another. */
 function mismatchedSigner(claimed: PqcSigner, signing: PqcSigner): PqcSigner {
     return { pqcPublicKey: () => claimed.pqcPublicKey(), signPqc: message => signing.signPqc(message) };
 }
 
 describe.each(SCHEMES)('VectorSigner %s', scheme => {
-    it('rewrites into an Advance then a Passthrough', async () => {
+    it('rewrites into a Verify, an Advance, then a Passthrough', async () => {
         const signer = await vectorSigner(scheme);
         const feePayer = await newAddress();
 
@@ -113,11 +137,14 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
             version: 1,
         });
         expect(transaction.signatures).toEqual({ [feePayer]: null });
-        expect(message.instructions).toHaveLength(2);
-        const [advance, passthrough] = message.instructions;
+        expect(message.instructions).toHaveLength(3);
+        const [verify, advance, passthrough] = message.instructions;
+        expect(verify!.programAddress).toBe(VERIFIER[scheme]);
+        expect(verify!.accounts[0]).toEqual({ address: signer.address, role: AccountRole.WRITABLE });
+        expect(verify!.data).toHaveLength(SIGNATURE_LEN[scheme]);
         expect(advance!.programAddress).toBe(VECTOR_PROGRAM_ADDRESS);
         expect(advance!.data[0]).toBe(ADVANCE_DISCRIMINATOR);
-        expect(advance!.data).toHaveLength(9 + SIGNATURE_LEN[scheme]);
+        expect(advance!.data).toHaveLength(9);
         expect(advance!.accounts).toEqual([
             { address: signer.address, role: AccountRole.WRITABLE },
             { address: INSTRUCTIONS_SYSVAR, role: AccountRole.READONLY },
@@ -154,41 +181,30 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         const identity = pqc(scheme).pqcPublicKey();
         const signer = await vectorSigner(scheme);
         const other = await newAddress();
+        const submitted = [transfer(signer.systemAddress, await newAddress()), transfer(other, await newAddress())];
 
-        const transaction = await rewrite(signer, [
-            transfer(signer.systemAddress, await newAddress()),
-            transfer(other, await newAddress()),
-        ]);
+        const transaction = await rewrite(signer, submitted);
 
         const { feePayer, instructions } = decodeMessage(transaction);
-        const [advance, passthrough] = instructions;
-        const digestOver = (accounts = passthrough!.accounts) =>
-            advanceDigest({
-                feePayer,
-                nonce: STATE.nonce,
-                passthrough: { ...passthrough!, accounts },
-                signatureLen: SIGNATURE_LEN[scheme],
-                validUntil: validUntilOf(advance!),
-                vector: signer.address,
-            });
-        const verifies = (digest: Uint8Array) =>
-            NOBLE[scheme].verify(signatureOf(advance!), signedMessage(digest), identity.bytes);
+        const [verify, advance] = instructions;
+        const validUntil = validUntilOf(advance!);
+        const digest = digestOf(verify!);
+        const verifies = (over: Uint8Array) => NOBLE[scheme].verify(verify!.data, signedMessage(over), identity.bytes);
 
-        expect(verifies(await digestOver())).toBe(true);
-        const redirected = passthrough!.accounts.map(meta =>
-            meta.address === other ? { ...meta, address: feePayer } : meta,
-        );
-        expect(verifies(await digestOver(redirected))).toBe(false);
+        expect(digest).toEqual(upstreamDigest(scheme, feePayer, submitted, validUntil));
+        expect(verifies(digest)).toBe(true);
+        const redirected = [submitted[0]!, transfer(other, feePayer)];
+        expect(verifies(upstreamDigest(scheme, feePayer, redirected, validUntil))).toBe(false);
     });
 
     it('signs the Passthrough as the vector account', async () => {
         const signer = await vectorSigner(scheme);
         const to = await newAddress();
 
-        const [, passthrough] = decodeMessage(await rewrite(signer, [transfer(signer.address, to)])).instructions;
+        const [, , passthrough] = decodeMessage(await rewrite(signer, [transfer(signer.address, to)])).instructions;
 
         expect(passthrough!.data).toEqual(
-            Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 1, 0, 1, 2, 12, 0, ...TRANSFER_DATA),
+            Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 1, 0, 1, 2, 1, 0, 12, 0, ...TRANSFER_DATA),
         );
         expect(passthrough!.accounts).toEqual([
             { address: INSTRUCTIONS_SYSVAR, role: AccountRole.READONLY },
@@ -203,10 +219,12 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         const signer = await vectorSigner(scheme);
         const to = await newAddress();
 
-        const [, passthrough] = decodeMessage(await rewrite(signer, [transfer(signer.systemAddress, to)])).instructions;
+        const [, , passthrough] = decodeMessage(
+            await rewrite(signer, [transfer(signer.systemAddress, to)]),
+        ).instructions;
 
         expect(passthrough!.data).toEqual(
-            Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 1, 1, 1, 2, 12, 0, ...TRANSFER_DATA),
+            Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 1, 1, 1, 2, 1, 0, 12, 0, ...TRANSFER_DATA),
         );
         expect(passthrough!.accounts).toEqual([
             { address: INSTRUCTIONS_SYSVAR, role: AccountRole.READONLY },
@@ -221,7 +239,7 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         const signer = await vectorSigner(scheme);
         const to = await newAddress();
 
-        const [, passthrough] = decodeMessage(
+        const [, , passthrough] = decodeMessage(
             await rewrite(signer, [transfer(signer.address, to), transfer(signer.systemAddress, to)]),
         ).instructions;
 
@@ -233,10 +251,14 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
                 1,
                 2,
                 2,
+                1,
+                0,
                 12,
                 0,
                 ...TRANSFER_DATA,
                 2,
+                1,
+                0,
                 12,
                 0,
                 ...TRANSFER_DATA,
@@ -267,26 +289,26 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         );
 
         expect(Object.keys(transaction.signatures).sort()).toEqual([feePayer, other].sort());
-        const [, passthrough] = decodeMessage(transaction).instructions;
+        const [, , passthrough] = decodeMessage(transaction).instructions;
         expect(passthrough!.accounts).toContainEqual({ address: other, role: AccountRole.WRITABLE_SIGNER });
     });
 
     it('sets validUntil to the source slot plus validForSlots', async () => {
         const signer = await vectorSigner(scheme, { expiry: { validForSlots: 25n } });
-        const [advance] = decodeMessage(await systemTransfer(signer)).instructions;
+        const [, advance] = decodeMessage(await systemTransfer(signer)).instructions;
         expect(validUntilOf(advance!)).toBe(STATE.slot + 25n);
     });
 
     it('defaults the expiry to DEFAULT_VALID_FOR_SLOTS', async () => {
         const signer = await vectorSigner(scheme);
-        const [advance] = decodeMessage(await systemTransfer(signer)).instructions;
+        const [, advance] = decodeMessage(await systemTransfer(signer)).instructions;
         expect(DEFAULT_VALID_FOR_SLOTS).toBe(150n);
         expect(validUntilOf(advance!)).toBe(STATE.slot + DEFAULT_VALID_FOR_SLOTS);
     });
 
     it("never expires with expiry 'never'", async () => {
         const signer = await vectorSigner(scheme, { expiry: 'never' });
-        const [advance] = decodeMessage(await systemTransfer(signer)).instructions;
+        const [, advance] = decodeMessage(await systemTransfer(signer)).instructions;
         expect(validUntilOf(advance!)).toBe(NEVER_EXPIRES);
     });
 
@@ -376,7 +398,7 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         const padded = { ...transfer(signer.systemAddress, await newAddress()), data: new Uint8Array(3_500) };
         const error = await rejection(signer, [padded]);
         expect(error.code).toBe(SignerErrorCode.SIGNING_FAILED);
-        expect(error.message).toMatch(/size limit/);
+        expect(error.message).toMatch(/over the 4096 of a V1 transaction/);
     });
 
     it('returns the nonce source error as is', async () => {
@@ -406,7 +428,7 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         });
         const error = await rejection(signer, [transfer(signer.systemAddress, await newAddress())]);
         expect(error.code).toBe(SignerErrorCode.SIGNING_FAILED);
-        expect(error.message).toMatch(/does not verify over the rewritten transaction/);
+        expect(error.message).toMatch(/does not verify against the PQC public key/);
     });
 
     it('rejects a signature of another scheme', async () => {
@@ -523,18 +545,10 @@ describe.each(SCHEMES)('VectorSigner %s', scheme => {
         expect(nonceSource.calls).toEqual([signer.address]);
 
         const decoded = decodeMessage(transaction);
-        const [advance, passthrough] = decoded.instructions;
-        expect(decoded.instructions).toHaveLength(2);
+        const [verify, , passthrough] = decoded.instructions;
+        expect(decoded.instructions).toHaveLength(3);
         expect(passthrough!.data.subarray(0, 5)).toEqual(Uint8Array.of(PASSTHROUGH_DISCRIMINATOR, 2, 0, 1, 2));
-        const digest = await advanceDigest({
-            feePayer: feePayer.address,
-            nonce: STATE.nonce,
-            passthrough: passthrough!,
-            signatureLen: SIGNATURE_LEN[scheme],
-            validUntil: validUntilOf(advance!),
-            vector: signer.address,
-        });
-        expect(NOBLE[scheme].verify(signatureOf(advance!), signedMessage(digest), identity.bytes)).toBe(true);
+        expect(NOBLE[scheme].verify(verify!.data, signedMessage(digestOf(verify!)), identity.bytes)).toBe(true);
     });
 
     it('is a modifying signer only', async () => {
@@ -628,7 +642,7 @@ describe('createVectorSigner', () => {
         const signer = await vectorSigner('Falcon512', { expiry });
         expiry.validForSlots = 50n;
 
-        const [advance] = decodeMessage(await systemTransfer(signer)).instructions;
+        const [, advance] = decodeMessage(await systemTransfer(signer)).instructions;
 
         expect(validUntilOf(advance!)).toBe(STATE.slot + 25n);
     });

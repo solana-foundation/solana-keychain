@@ -2,16 +2,16 @@ import { createMemoryPqcSignerFromBytes } from '@solana/keychain-pqc';
 import { getTransactionDecoder } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 
-import { createVectorSigner, VECTOR_PROGRAM_ADDRESS } from '../index.js';
-import { signedMessage } from '../program.js';
+import { createVectorSigner } from '../index.js';
 import {
-    ADVANCE_SIGNATURE_OFFSET,
     decodeMessage,
+    digestOf,
     loadRustVectors,
     NOBLE,
     SCHEMES,
-    signatureOf,
-    SIGNATURE_LEN,
+    signedMessage,
+    VECTOR_PROGRAM_ADDRESS,
+    VERIFIER,
     validUntilOf,
 } from './fixtures.js';
 
@@ -41,9 +41,9 @@ describe.each(SCHEMES)('rust.json %s', scheme => {
         const expected = decodeMessage(getTransactionDecoder().decode(vector.rewritten));
         const actual = decodeMessage(await rewrite());
 
-        const [expectedAdvance, expectedPassthrough] = expected.instructions;
-        const [advance, passthrough] = actual.instructions;
-        expect(actual.instructions).toHaveLength(2);
+        const [expectedVerify, expectedAdvance, expectedPassthrough] = expected.instructions;
+        const [verify, advance, passthrough] = actual.instructions;
+        expect(actual.instructions).toHaveLength(3);
         expect(actual).toMatchObject({
             config: expected.config,
             feePayer: rust.feePayer,
@@ -51,22 +51,23 @@ describe.each(SCHEMES)('rust.json %s', scheme => {
             signerCount: expected.signerCount,
             version: 1,
         });
-        expect(passthrough).toEqual(expectedPassthrough);
+        expect(verify!.programAddress).toBe(VERIFIER[scheme]);
+        expect(verify!.accounts).toEqual(expectedVerify!.accounts);
+        expect(verify!.data).toHaveLength(expectedVerify!.data.length);
+        expect(advance).toEqual(expectedAdvance);
         expect(advance!.programAddress).toBe(VECTOR_PROGRAM_ADDRESS);
-        expect(advance!.accounts).toEqual(expectedAdvance!.accounts);
-        expect(advance!.data).toHaveLength(ADVANCE_SIGNATURE_OFFSET + SIGNATURE_LEN[scheme]);
-        expect(advance!.data.subarray(0, ADVANCE_SIGNATURE_OFFSET)).toEqual(
-            expectedAdvance!.data.subarray(0, ADVANCE_SIGNATURE_OFFSET),
-        );
+        expect(passthrough).toEqual(expectedPassthrough);
         expect(validUntilOf(advance!)).toBe(vector.validUntil);
     });
 
     it('signs the digest Rust signed', async () => {
-        const [rustAdvance] = decodeMessage(getTransactionDecoder().decode(vector.rewritten)).instructions;
-        const [advance] = decodeMessage(await rewrite()).instructions;
+        const [rustVerify] = decodeMessage(getTransactionDecoder().decode(vector.rewritten)).instructions;
+        const [verify] = decodeMessage(await rewrite()).instructions;
         const signed = signedMessage(vector.digest);
 
-        expect(NOBLE[scheme].verify(signatureOf(rustAdvance!), signed, vector.publicKey)).toBe(true);
-        expect(NOBLE[scheme].verify(signatureOf(advance!), signed, vector.publicKey)).toBe(true);
+        expect(digestOf(rustVerify!)).toEqual(vector.digest);
+        expect(digestOf(verify!)).toEqual(vector.digest);
+        expect(NOBLE[scheme].verify(rustVerify!.data, signed, vector.publicKey)).toBe(true);
+        expect(NOBLE[scheme].verify(verify!.data, signed, vector.publicKey)).toBe(true);
     });
 });

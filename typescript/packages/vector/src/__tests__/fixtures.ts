@@ -15,6 +15,7 @@ import {
     createTransactionMessage,
     decompileTransactionMessage,
     generateKeyPairSigner,
+    getAddressEncoder,
     getCompiledTransactionMessageDecoder,
     type Instruction,
     pipe,
@@ -40,10 +41,15 @@ export const BLOCKHASH = 'BWwF8jxiPUi6DXpXyKmSJQgTn2CXeGRbQyXRnuXvf4ej' as Block
 export const LAST_VALID_BLOCK_HEIGHT = 100n;
 export const V1_CONFIG: V1TransactionConfig = { computeUnitLimit: 400_000, loadedAccountsDataSizeLimit: 1 << 20 };
 
+export const VECTOR_PROGRAM_ADDRESS = 'vector6ET6FCE7SuVSX4sySruk7LmVKbgrHKfGZMeny' as Address;
+export const VERIFIER: Readonly<Record<PqcScheme, Address>> = {
+    Falcon512: 'Fa1con512JSkR6QYzxz7Sm3GVs6ETLwoSyexMSrMcHMb' as Address,
+    MlDsa44: 'MLDSA44TaUaTDm3hyxNPM5JTq4ZnjVLeRKicWeXuWzA' as Address,
+};
 export const ADVANCE_DISCRIMINATOR = 0;
 export const PASSTHROUGH_DISCRIMINATOR = 1;
-/** Where the signature starts in `Advance` data: after the discriminator and `validUntil`. */
-export const ADVANCE_SIGNATURE_OFFSET = 9;
+export const VERIFY_DIGEST_ACCOUNT = 1;
+export const NEVER_EXPIRES = 2n ** 64n - 1n;
 
 export const STATE: VectorState = { nonce: new Uint8Array(32).fill(9), slot: 1_000n };
 
@@ -121,8 +127,13 @@ export function validUntilOf(advance: DecodedInstruction): bigint {
     return new DataView(advance.data.buffer, advance.data.byteOffset).getBigUint64(1, true);
 }
 
-export function signatureOf(advance: DecodedInstruction): Uint8Array {
-    return advance.data.subarray(ADVANCE_SIGNATURE_OFFSET);
+/** What a Vector key signs for `digest`. */
+export function signedMessage(digest: Uint8Array): Uint8Array {
+    return new Uint8Array([...new TextEncoder().encode('vector:'), ...digest]);
+}
+
+export function digestOf(verify: DecodedInstruction): Uint8Array {
+    return getAddressEncoder().encode(verify.accounts[VERIFY_DIGEST_ACCOUNT]!.address) as Uint8Array;
 }
 
 /** A nonce source that always answers `state`, and counts how often it is asked. */
@@ -158,6 +169,7 @@ type HexVectors = {
     mlDsa44: HexSchemeVector;
     nonce: string;
     slot: string;
+    thirdSigner: string;
 };
 
 export type SchemeVector = {
@@ -171,7 +183,12 @@ export type SchemeVector = {
     vector: Address;
 };
 
-export type Vectors = { feePayer: Address; schemes: Record<PqcScheme, SchemeVector>; state: VectorState };
+export type Vectors = {
+    feePayer: Address;
+    schemes: Record<PqcScheme, SchemeVector>;
+    state: VectorState;
+    thirdSigner: Address;
+};
 
 function schemeVector(raw: HexSchemeVector): SchemeVector {
     return {
@@ -192,5 +209,6 @@ export function loadRustVectors(): Vectors {
         feePayer: raw.feePayer as Address,
         schemes: { Falcon512: schemeVector(raw.falcon512), MlDsa44: schemeVector(raw.mlDsa44) },
         state: { nonce: hexToBytes(raw.nonce), slot: BigInt(raw.slot) },
+        thirdSigner: raw.thirdSigner as Address,
     };
 }

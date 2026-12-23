@@ -44,9 +44,11 @@
         "test:treeshakability": "agadoo dist/index.js"
     },
     "dependencies": {
+        "@blueshift-gg/vector": "0.2.0-rc.2",
         "@noble/post-quantum": "0.7.1",
         "@solana/keychain-core": "workspace:*",
-        "@solana/keychain-pqc": "workspace:*"
+        "@solana/keychain-pqc": "workspace:*",
+        "@solana/web3.js": "3.2.1"
     },
     "peerDependencies": {
         "@solana/addresses": ">=8.1.0",
