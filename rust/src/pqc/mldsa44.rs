@@ -82,10 +82,9 @@ impl PqcSigner for MlDsa44Signer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pqc::test_verify::{signed, verify_signature, SignatureInvalid, DIGEST_LEN};
     use crate::pqc::PqcScheme;
-    use vector_core::{signed, verify_signature, VerifyError, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
 
-    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
     const DIGEST: [u8; DIGEST_LEN] = [7u8; DIGEST_LEN];
     const SEED: [u8; PQC_SEED_LEN] = [42u8; PQC_SEED_LEN];
 
@@ -97,9 +96,9 @@ mod tests {
         public_key: &PqcPublicKey,
         digest: &[u8; DIGEST_LEN],
         signature: &PqcSignature,
-    ) -> Result<(), VerifyError> {
+    ) -> Result<(), SignatureInvalid> {
         verify_signature(
-            &MLDSA44,
+            PqcScheme::MlDsa44,
             public_key.as_bytes(),
             digest,
             signature.as_bytes(),
@@ -107,15 +106,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signature_verifies_with_vector_core() {
+    async fn signature_verifies_as_vector_checks() {
         let signer = MlDsa44Signer::from_seed(&SEED);
         let signature = sign_digest(&signer, &DIGEST).await;
         let public_key = signer.pqc_public_key();
 
         assert_eq!(signature.scheme(), PqcScheme::MlDsa44);
         assert_eq!(public_key.scheme(), PqcScheme::MlDsa44);
-        assert_eq!(signature.as_bytes().len(), MLDSA44.signature_len);
-        assert_eq!(public_key.as_bytes().len(), MLDSA44.identity_len);
+        assert_eq!(
+            signature.as_bytes().len(),
+            crate::pqc::MLDSA44_SIGNATURE_LEN
+        );
+        assert_eq!(
+            public_key.as_bytes().len(),
+            crate::pqc::MLDSA44_PUBLIC_KEY_LEN
+        );
         assert_eq!(verify(&public_key, &DIGEST, &signature), Ok(()));
     }
 
@@ -125,7 +130,7 @@ mod tests {
         let signature = signer.sign_pqc(&DIGEST).await.unwrap();
         assert_eq!(
             verify(&signer.pqc_public_key(), &DIGEST, &signature),
-            Err(VerifyError::SignatureInvalid)
+            Err(SignatureInvalid)
         );
     }
 
@@ -137,11 +142,11 @@ mod tests {
 
         assert_eq!(
             verify(&signer.pqc_public_key(), &[8u8; DIGEST_LEN], &signature),
-            Err(VerifyError::SignatureInvalid)
+            Err(SignatureInvalid)
         );
         assert_eq!(
             verify(&other.pqc_public_key(), &DIGEST, &signature),
-            Err(VerifyError::SignatureInvalid)
+            Err(SignatureInvalid)
         );
     }
 

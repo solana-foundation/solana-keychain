@@ -17,17 +17,15 @@ pub const GCP_KMS_PQC_KEY_NAME: &str = "GCP_KMS_PQC_KEY_NAME";
 mod tests {
     use std::env;
 
+    use crate::pqc::test_verify::{signed, verify_signature, DIGEST_LEN};
     use dotenvy::dotenv;
-    use vector_core::{signed, verify_signature, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
 
     use super::*;
     use crate::pqc::{
-        GcpKmsPqcSigner, GcpKmsPqcSignerConfig, PqcPublicKey, PqcSignature, MLDSA44_PUBLIC_KEY_LEN,
-        MLDSA44_SIGNATURE_LEN,
+        GcpKmsPqcSigner, GcpKmsPqcSignerConfig, PqcPublicKey, PqcScheme, PqcSignature,
+        MLDSA44_PUBLIC_KEY_LEN, MLDSA44_SIGNATURE_LEN,
     };
     use crate::traits::PqcSigner;
-
-    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
 
     async fn get_signer(
         public_key: Option<[u8; MLDSA44_PUBLIC_KEY_LEN]>,
@@ -83,8 +81,8 @@ mod tests {
             panic!("expected ML-DSA-44 signature");
         };
         assert_eq!(sig_bytes.len(), MLDSA44_SIGNATURE_LEN);
-        verify_signature(&MLDSA44, &pk_bytes, &digest, &sig_bytes)
-            .expect("vector_core should accept live GCP KMS ML-DSA-44 signature");
+        verify_signature(PqcScheme::MlDsa44, &pk_bytes, &digest, &sig_bytes)
+            .expect("the Vector check should accept live GCP KMS ML-DSA-44 signature");
 
         let pinned = get_signer(Some(pk_bytes))
             .await
@@ -94,7 +92,12 @@ mod tests {
             .sign_pqc(&signed(&digest2))
             .await
             .expect("Failed to sign with pinned GCP KMS PQC signer");
-        verify_signature(&MLDSA44, &pk_bytes, &digest2, signature2.as_bytes())
-            .expect("vector_core should accept pinned GCP KMS ML-DSA-44 signature");
+        verify_signature(
+            PqcScheme::MlDsa44,
+            &pk_bytes,
+            &digest2,
+            signature2.as_bytes(),
+        )
+        .expect("the Vector check should accept pinned GCP KMS ML-DSA-44 signature");
     }
 }

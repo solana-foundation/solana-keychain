@@ -286,13 +286,13 @@ fn external_mu(public_key: &[u8; MLDSA44_PUBLIC_KEY_LEN], message: &[u8]) -> [u8
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pqc::test_verify::{signed, verify_signature, DIGEST_LEN};
     use crate::pqc::PqcScheme;
     use aws_sdk_kms::config::{BehaviorVersion as KmsBehaviorVersion, Builder, Credentials};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use fips204::ml_dsa_44::{PrivateKey, KG};
     use fips204::traits::{KeyGen, SerDes, Signer};
     use serde_json::json;
-    use vector_core::{signed, verify_signature, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
     use wiremock::matchers::{any, body_json, header};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -300,7 +300,6 @@ mod tests {
         "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012";
     const SEED: [u8; 32] = [42u8; 32];
     const OTHER_SEED: [u8; 32] = [7u8; 32];
-    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
 
     fn test_keypair(seed: &[u8; 32]) -> ([u8; MLDSA44_PUBLIC_KEY_LEN], PrivateKey) {
         let (pk, sk) = KG::keygen_from_seed(seed);
@@ -426,7 +425,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sign_pqc_verifies_and_round_trips_with_vector_core() {
+    async fn sign_pqc_verifies_and_round_trips_as_vector_checks() {
         let mock_server = MockServer::start().await;
         let (pk, sk) = test_keypair(&SEED);
         let digest = [9u8; DIGEST_LEN];
@@ -457,7 +456,7 @@ mod tests {
         assert_eq!(signature, PqcSignature::MlDsa44(sig));
         assert_eq!(
             verify_signature(
-                &MLDSA44,
+                PqcScheme::MlDsa44,
                 signer.pqc_public_key().as_bytes(),
                 &digest,
                 signature.as_bytes()

@@ -2,16 +2,16 @@
 
 use std::sync::Arc;
 
+use fips204::ml_dsa_44;
+use fips204::traits::{SerDes, Verifier};
+use solana_falcon512::{Falcon512Pubkey, Falcon512Signature};
 use solana_sdk_v4::message::v1::{Message as V1Message, MAX_TRANSACTION_SIZE};
-use vector_core::{
-    advance_message, create_multi_advance_instruction, create_multi_passthrough_instruction,
-    find_system_pda, find_vector_pda, signed, signer_digest, verify_advance, AdvanceEntry,
-    AdvanceSigner, PassthroughSigner, Scheme, SignerNonce, FALCON512, MLDSA44, NEVER_EXPIRES,
-    PROGRAM_ID,
-};
+use vector_falcon512::Falcon512;
+use vector_mldsa44::MlDsa44;
+use vector_signer::{prepare, Account, Approval, Options, ID as PROGRAM_ID};
 
 use crate::error::SignerError;
-use crate::pqc::{PqcPublicKey, PqcScheme};
+use crate::pqc::{PqcPublicKey, PqcSignature};
 use crate::sdk_adapter::{
     AccountMeta, Instruction, Pubkey, Signature, VersionedMessage, VersionedTransaction,
 };
@@ -69,9 +69,7 @@ pub struct VectorSignerConfig<S: PqcSigner> {
 pub struct VectorSigner<S: PqcSigner> {
     signer: S,
     identity: PqcPublicKey,
-    scheme: &'static Scheme,
-    vector_pda: Pubkey,
-    system_pda: Pubkey,
+    account: VectorAccount,
     nonce_source: Arc<dyn VectorNonceSource>,
     expiry: VectorExpiry,
 }
@@ -79,15 +77,61 @@ pub struct VectorSigner<S: PqcSigner> {
 impl<S: PqcSigner> std::fmt::Debug for VectorSigner<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VectorSigner")
-            .field("vector_pda", &self.vector_pda)
+            .field("vector_pda", &self.account.address())
             .finish_non_exhaustive()
     }
 }
 
-pub(crate) fn vector_scheme(scheme: PqcScheme) -> &'static Scheme {
-    match scheme {
-        PqcScheme::MlDsa44 => &MLDSA44,
-        PqcScheme::Falcon512 => &FALCON512,
+enum VectorAccount {
+    MlDsa44(Account<MlDsa44>),
+    Falcon512(Account<Falcon512>),
+}
+
+impl VectorAccount {
+    fn new(identity: &PqcPublicKey) -> Result<Self, SignerError> {
+        Ok(match identity {
+            PqcPublicKey::MlDsa44(key) => Self::MlDsa44(Account::new(MlDsa44::new(*key))),
+            PqcPublicKey::Falcon512(key) => {
+                Self::Falcon512(Account::new(Falcon512::try_from(key).map_err(|_| {
+                    SignerError::InvalidPublicKey("Invalid Falcon-512 public key".to_string())
+                })?))
+            }
+        })
+    }
+
+    fn address(&self) -> Pubkey {
+        match self {
+            Self::MlDsa44(account) => account.address(),
+            Self::Falcon512(account) => account.address(),
+        }
+    }
+
+    fn system_address(&self) -> Pubkey {
+        match self {
+            Self::MlDsa44(account) => account.system_address(),
+            Self::Falcon512(account) => account.system_address(),
+        }
+    }
+
+    fn at(&self, nonce: [u8; 32]) -> Approval {
+        match self {
+            Self::MlDsa44(account) => account.at(nonce, ()),
+            Self::Falcon512(account) => account.at(nonce, ()),
+        }
+    }
+}
+
+fn verifies(identity: &PqcPublicKey, message: &[u8], signature: &PqcSignature) -> bool {
+    match (identity, signature) {
+        (PqcPublicKey::MlDsa44(key), PqcSignature::MlDsa44(signature)) => {
+            ml_dsa_44::PublicKey::try_from_bytes(*key)
+                .is_ok_and(|key| key.verify(message, signature, &[]))
+        }
+        (PqcPublicKey::Falcon512(key), PqcSignature::Falcon512(signature)) => {
+            Falcon512Signature::from_ref(signature)
+                .verify(message, &Falcon512Pubkey::<false>::from_bytes(*key))
+        }
+        _ => false,
     }
 }
 
@@ -125,19 +169,28 @@ fn decompile(message: &V1Message) -> Vec<Instruction> {
         .collect()
 }
 
+fn same_instructions(placed: &[Instruction], signed: &[Instruction]) -> bool {
+    placed.len() == signed.len()
+        && placed.iter().zip(signed).all(|(placed, signed)| {
+            placed.program_id == signed.program_id
+                && placed.data == signed.data
+                && placed
+                    .accounts
+                    .iter()
+                    .map(|meta| meta.pubkey)
+                    .eq(signed.accounts.iter().map(|meta| meta.pubkey))
+        })
+}
+
 impl<S: PqcSigner> VectorSigner<S> {
     pub fn from_config(config: VectorSignerConfig<S>) -> Result<Self, SignerError> {
         let identity = config.signer.pqc_public_key();
-        let scheme = vector_scheme(identity.scheme());
-        let (vector_pda, _) = find_vector_pda(scheme, identity.as_bytes());
-        let (system_pda, _) = find_system_pda(&vector_pda);
+        let account = VectorAccount::new(&identity)?;
 
         Ok(Self {
             signer: config.signer,
             identity,
-            scheme,
-            vector_pda,
-            system_pda,
+            account,
             nonce_source: config.nonce_source,
             expiry: config.expiry,
         })
@@ -146,7 +199,7 @@ impl<S: PqcSigner> VectorSigner<S> {
     /// The vector account's system PDA, which a `Passthrough` can sign as for
     /// what only a System-owned account can do, such as a System transfer.
     pub fn system_address(&self) -> Pubkey {
-        self.system_pda
+        self.account.system_address()
     }
 
     async fn rewrite_and_sign(
@@ -159,8 +212,10 @@ impl<S: PqcSigner> VectorSigner<S> {
         message
             .validate()
             .map_err(|_| rejected("the V1 message is invalid"))?;
+        let vector = self.account.address();
+        let system = self.account.system_address();
         let fee_payer = message.account_keys[0];
-        if fee_payer == self.vector_pda || fee_payer == self.system_pda {
+        if fee_payer == vector || fee_payer == system {
             return Err(rejected(
                 "the fee payer cannot be the Vector account or its system PDA",
             ));
@@ -172,68 +227,53 @@ impl<S: PqcSigner> VectorSigner<S> {
                 "the transaction already contains a Vector instruction",
             ));
         }
-        let signs_as = |address: &Pubkey| {
-            instructions
-                .iter()
-                .flat_map(|ix| &ix.accounts)
-                .any(|meta| meta.pubkey == *address && meta.is_signer)
-        };
-        let mut passthrough_signers = Vec::with_capacity(2);
-        if signs_as(&self.vector_pda) {
-            passthrough_signers.push(PassthroughSigner::vector(
-                self.scheme,
-                self.identity.as_bytes(),
-            ));
-        }
-        if signs_as(&self.system_pda) {
-            passthrough_signers.push(PassthroughSigner::system(
-                self.scheme,
-                self.identity.as_bytes(),
-            ));
-        }
-        if passthrough_signers.is_empty() {
+        let signs_as_vector = instructions
+            .iter()
+            .flat_map(|ix| &ix.accounts)
+            .any(|meta| meta.is_signer && (meta.pubkey == vector || meta.pubkey == system));
+        if !signs_as_vector {
             return Err(rejected(
                 "neither the Vector account nor its system PDA signs any instruction",
             ));
         }
 
-        let state = self.nonce_source.vector_state(&self.vector_pda).await?;
+        let state = self.nonce_source.vector_state(&vector).await?;
         let valid_until = match self.expiry {
             VectorExpiry::ValidForSlots(slots) => state
                 .slot
                 .checked_add(slots)
                 .ok_or_else(|| SignerError::ConfigError("expiry slot overflows".to_string()))?,
-            VectorExpiry::Never => NEVER_EXPIRES,
+            VectorExpiry::Never => u64::MAX,
         };
 
-        let passthrough = create_multi_passthrough_instruction(&passthrough_signers, &instructions);
-        let advance_signer = AdvanceSigner::new(self.scheme, self.identity.as_bytes());
-        let advance_digest = signer_digest(
-            &advance_message(
-                valid_until,
-                &[advance_signer],
-                &[],
-                std::slice::from_ref(&passthrough),
-                Some(&fee_payer),
-            ),
-            &state.nonce,
-            &self.vector_pda,
-            &[],
-        );
-        let signature = self.signer.sign_pqc(&signed(&advance_digest)).await?;
-        if signature.scheme() != self.identity.scheme() {
+        let options = Options {
+            before: &[],
+            after: &[],
+            valid_until,
+        };
+        let prepared = prepare(
+            &[self.account.at(state.nonce)],
+            &fee_payer,
+            &instructions,
+            &options,
+        )
+        .map_err(|error| rejected(&error.to_string()))?;
+        let [signed] = prepared.messages.as_slice() else {
+            return Err(rejected("expected one message to sign"));
+        };
+        let signature = self.signer.sign_pqc(signed).await?;
+        if !verifies(&self.identity, signed, &signature) {
             return Err(SignerError::SigningFailed(
-                "PQC signer returned a signature of another scheme".to_string(),
+                "Vector signature does not verify against the PQC public key".to_string(),
             ));
         }
-        let advance = create_multi_advance_instruction(
-            valid_until,
-            &[(advance_signer, signature.as_bytes())],
-        );
+        let wrapped = prepared
+            .finish(&[signature.as_bytes()])
+            .map_err(|error| rejected(&error.to_string()))?;
 
         let rewritten = V1Message::try_compile_with_config(
             &fee_payer,
-            &[advance.clone(), passthrough],
+            &wrapped,
             message.lifetime_specifier,
             message.config,
         )
@@ -241,43 +281,11 @@ impl<S: PqcSigner> VectorSigner<S> {
         rewritten
             .validate()
             .map_err(|_| rejected("the rewritten transaction exceeds V1 limits"))?;
-
-        let placed = decompile(&rewritten);
-        let [placed_advance, placed_passthrough] = placed.as_slice() else {
+        if !same_instructions(&decompile(&rewritten), &wrapped) {
             return Err(rejected(
-                "the rewritten transaction has an unexpected shape",
-            ));
-        };
-        let same_accounts = placed_advance
-            .accounts
-            .iter()
-            .map(|meta| meta.pubkey)
-            .eq(advance.accounts.iter().map(|meta| meta.pubkey));
-        if placed_advance.program_id != PROGRAM_ID
-            || placed_advance.data != advance.data
-            || !same_accounts
-        {
-            return Err(rejected(
-                "the rewritten Advance differs from the signed one",
+                "the rewritten transaction differs from the signed instructions",
             ));
         }
-        verify_advance(
-            valid_until,
-            &[AdvanceEntry::new(
-                advance_signer,
-                SignerNonce::Vector(state.nonce),
-                signature.as_bytes(),
-            )],
-            &[],
-            std::slice::from_ref(placed_passthrough),
-            Some(&fee_payer),
-            None,
-        )
-        .map_err(|_| {
-            SignerError::SigningFailed(
-                "Vector signature does not verify over the rewritten transaction".to_string(),
-            )
-        })?;
 
         let rewritten_tx = VersionedTransaction {
             signatures: vec![
@@ -298,7 +306,7 @@ impl<S: PqcSigner> VectorSigner<S> {
 #[async_trait::async_trait]
 impl<S: PqcSigner> SolanaSigner for VectorSigner<S> {
     fn pubkey(&self) -> Pubkey {
-        self.vector_pda
+        self.account.address()
     }
 
     async fn sign_message(&self, _message: &[u8]) -> Result<Signature, SignerError> {
