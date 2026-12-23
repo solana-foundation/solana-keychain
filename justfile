@@ -495,6 +495,15 @@ hotfix name='' base_tag='':
         fi
     fi
 
+    if ! git cat-file -e "$base_tag:release-please-config.json" 2>/dev/null; then
+        echo ""
+        echo "$base_tag predates Release Please. After committing the fix on $branch_name:"
+        echo "  1. Bump versions with that branch's own release steps (.claude/skills/release), commit and push"
+        echo "  2. Run the publish workflows from $branch_name"
+        echo "  3. Cherry-pick only the fix to main, not the release commit"
+        exit 0
+    fi
+
     echo ""
     echo "Next steps:"
     echo "  1. Apply your hotfix commits on $branch_name"
