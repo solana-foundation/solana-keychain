@@ -13,7 +13,7 @@
       "component": "go",
       "extra-files": [
         { "type": "generic", "path": "testutils/go.mod" },
-        { "type": "generic", "path": "signers/*/go.mod", "glob": true }
+        { "type": "generic", "path": "/go/signers/*/go.mod", "glob": true }
       ]
     },
     "python": {
@@ -29,7 +29,7 @@
     "typescript": {
       "release-type": "node",
       "component": "ts-keychain",
-      "extra-files": [{ "type": "json", "path": "packages/*/package.json", "glob": true, "jsonpath": "$.version" }]
+      "extra-files": [{ "type": "json", "path": "/typescript/packages/*/package.json", "glob": true, "jsonpath": "$.version" }]
     }
   }
 }
