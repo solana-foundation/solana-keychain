@@ -103,6 +103,17 @@ fn validate_input(message: &VersionedMessage) -> Result<(), SignerError> {
     message
         .sanitize()
         .map_err(|_| rejected("the message is invalid"))?;
+    let is_referenced = |signer: u8| {
+        message
+            .instructions()
+            .iter()
+            .any(|ix| ix.accounts.contains(&signer))
+    };
+    if !(1..message.header().num_required_signatures).all(is_referenced) {
+        return Err(rejected(
+            "a required signer other than the fee payer is not used by any instruction",
+        ));
+    }
     if exceeds_size_limit(&unsigned(message.clone()))? {
         return Err(rejected("the transaction exceeds the size limit"));
     }
@@ -135,7 +146,7 @@ fn recompile(
     instructions: &[Instruction],
 ) -> Result<VersionedMessage, SignerError> {
     let compile_failed = |_| rejected("the rewritten transaction does not compile");
-    Ok(match original {
+    let rewritten = match original {
         VersionedMessage::Legacy(message) => VersionedMessage::Legacy(Message::new_with_blockhash(
             instructions,
             Some(fee_payer),
@@ -145,20 +156,20 @@ fn recompile(
             v0::Message::try_compile(fee_payer, instructions, &[], message.recent_blockhash)
                 .map_err(compile_failed)?,
         ),
-        VersionedMessage::V1(message) => {
-            let rewritten = v1::Message::try_compile_with_config(
+        VersionedMessage::V1(message) => VersionedMessage::V1(
+            v1::Message::try_compile_with_config(
                 fee_payer,
                 instructions,
                 message.lifetime_specifier,
                 message.config,
             )
-            .map_err(compile_failed)?;
-            rewritten
-                .validate()
-                .map_err(|_| rejected("the rewritten transaction exceeds V1 limits"))?;
-            VersionedMessage::V1(rewritten)
-        }
-    })
+            .map_err(compile_failed)?,
+        ),
+    };
+    rewritten
+        .sanitize()
+        .map_err(|_| rejected("the rewritten transaction is invalid"))?;
+    Ok(rewritten)
 }
 
 impl<S: SolanaSigner> ProgrammaticSigner<S> {

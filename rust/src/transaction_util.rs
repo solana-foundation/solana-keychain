@@ -221,7 +221,8 @@ impl TransactionUtil {
     }
 }
 
-/// The instructions of a message with the flags its header gives them.
+/// The instructions of `message` with the flags its header gives them.
+/// `message` must have passed `sanitize` and have no address table lookups.
 #[cfg(any(feature = "vector", feature = "programmatic"))]
 pub(crate) fn decompile(message: &VersionedMessage) -> Vec<Instruction> {
     let keys = message.static_account_keys();

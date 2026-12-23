@@ -56,7 +56,8 @@ The authority signs raw V1 message bytes through `sign_message`. Backends that c
    - one with a precompile (ed25519, secp256k1, secp256r1), native loader or non-upgradeable BPF loader instruction, which the runtime refuses to run by CPI;
    - one whose message is malformed or already over the size limit of its version;
    - one where the PDA signs a durable nonce advance, which has to stay outside `Execute`;
-   - one where the PDA signs no instruction.
+   - one where the PDA signs no instruction;
+   - one with a required signer, other than the fee payer, that no instruction uses.
 2. Takes every instruction as the payload, whether or not it mentions the PDA, so nobody can drop one and land the rest. Two kinds stay outside: Compute Budget instructions, moved ahead of `Execute`, and a leading System `AdvanceNonceAccount`, which has to come first.
 3. Asks the nonce source for the nonce account and checks it.
 4. Builds the execution message with upstream `execution_message`, the PDA as nonce authority and the authority key as an additional signer, then signs `message.serialize()` with the authority and verifies the signature against the authority key.
