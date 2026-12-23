@@ -6,6 +6,7 @@ import {
 } from '@blueshift-gg/vector';
 import { getTransferSolInstruction } from '@solana-program/system';
 import { createMemorySignerFromPrivateKeyString } from '@solana/keychain-memory';
+import { fromLegacyTransactionInstruction } from '@solana/compat';
 import { generateMemoryPqcSigner } from '@solana/keychain-pqc';
 import {
     type Address,
@@ -32,7 +33,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createVectorSigner, type VectorNonceSource } from '../index.js';
 import { vectorKey } from '../keys.js';
-import { fromLegacyInstruction } from '../vector-signer.js';
 import { NEVER_EXPIRES } from './fixtures.js';
 
 config();
@@ -137,7 +137,7 @@ describe.each(['MlDsa44', 'Falcon512'] as const)('VectorSigner integration %s', 
             const vector = signer.address;
 
             await payAndLand(feePayer, [
-                ...account.initialize(new PublicKey(payer)).map(fromLegacyInstruction),
+                ...account.initialize(new PublicKey(payer)).map(fromLegacyTransactionInstruction),
                 getTransferSolInstruction({
                     amount: SYSTEM_PDA_FUNDING,
                     destination: signer.systemAddress,
@@ -165,7 +165,10 @@ describe.each(['MlDsa44', 'Falcon512'] as const)('VectorSigner integration %s', 
                 validUntil: NEVER_EXPIRES,
             });
             const signature = await pqc.signPqc(close.messages[0]!);
-            await payAndLand(feePayer, close.finish([Uint8Array.from(signature.bytes)]).map(fromLegacyInstruction));
+            await payAndLand(
+                feePayer,
+                close.finish([Uint8Array.from(signature.bytes)]).map(fromLegacyTransactionInstruction),
+            );
 
             expect(await waitForAccount(vector, current => current === undefined)).toBeUndefined();
         },

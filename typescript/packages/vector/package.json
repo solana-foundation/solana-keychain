@@ -53,6 +53,7 @@
     "peerDependencies": {
         "@solana/addresses": ">=8.1.0",
         "@solana/codecs-core": ">=8.1.0",
+        "@solana/compat": ">=8.1.0",
         "@solana/instructions": ">=8.1.0",
         "@solana/signers": ">=8.1.0",
         "@solana/transaction-messages": ">=8.1.0",
@@ -62,6 +63,7 @@
         "@solana-program/system": "^0.13.0",
         "@solana/addresses": "8.3.0",
         "@solana/codecs-core": "8.3.0",
+        "@solana/compat": "8.3.0",
         "@solana/instructions": "8.3.0",
         "@solana/keychain-memory": "workspace:*",
         "@solana/kit": "8.3.0",

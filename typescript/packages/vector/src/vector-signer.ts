@@ -3,7 +3,8 @@ import { falcon512padded } from '@noble/post-quantum/falcon.js';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import type { Address } from '@solana/addresses';
 import type { ReadonlyUint8Array } from '@solana/codecs-core';
-import { AccountRole, type Instruction, isSignerRole, isWritableRole } from '@solana/instructions';
+import { fromLegacyTransactionInstruction } from '@solana/compat';
+import { type Instruction, isSignerRole, isWritableRole } from '@solana/instructions';
 import { SignerErrorCode, type SolanaModifyingSigner, throwSignerError } from '@solana/keychain-core';
 import type { PqcPublicKey, PqcScheme } from '@solana/keychain-pqc';
 import type { TransactionModifyingSignerConfig } from '@solana/signers';
@@ -67,33 +68,16 @@ function toLegacyInstruction({ accounts, data, programAddress }: VectorInstructi
     });
 }
 
-export function fromLegacyInstruction({ data, keys, programId }: TransactionInstruction): VectorInstruction {
-    return {
-        accounts: keys.map(({ isSigner, isWritable, pubkey }) => ({
-            address: pubkey.toBase58(),
-            role: isSigner
-                ? isWritable
-                    ? AccountRole.WRITABLE_SIGNER
-                    : AccountRole.READONLY_SIGNER
-                : isWritable
-                  ? AccountRole.WRITABLE
-                  : AccountRole.READONLY,
-        })),
-        data: Uint8Array.from(data),
-        programAddress: programId.toBase58(),
-    };
-}
-
-function sameInstructions(placed: readonly VectorInstruction[], signed: readonly VectorInstruction[]): boolean {
+function sameInstructions(placed: readonly VectorInstruction[], signed: readonly Instruction[]): boolean {
     return (
         placed.length === signed.length &&
         placed.every((instruction, index) => {
             const other = signed[index]!;
             return (
                 instruction.programAddress === other.programAddress &&
-                bytesEqual(instruction.data, other.data) &&
-                instruction.accounts.length === other.accounts.length &&
-                instruction.accounts.every((meta, i) => meta.address === other.accounts[i]!.address)
+                bytesEqual(instruction.data, other.data ?? new Uint8Array()) &&
+                instruction.accounts.length === (other.accounts?.length ?? 0) &&
+                instruction.accounts.every((meta, i) => meta.address === other.accounts?.[i]?.address)
             );
         })
     );
@@ -272,7 +256,7 @@ function buildVectorSigner<TScheme extends PqcScheme>(config: VectorSignerConfig
         }
         let wrapped;
         try {
-            wrapped = prepared.finish([Uint8Array.from(signature.bytes)]).map(fromLegacyInstruction);
+            wrapped = prepared.finish([Uint8Array.from(signature.bytes)]).map(fromLegacyTransactionInstruction);
         } catch (error) {
             return rejected(error instanceof Error ? error.message : 'the signature does not fit', error);
         }
