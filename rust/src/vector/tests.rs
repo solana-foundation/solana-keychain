@@ -4,7 +4,7 @@ use solana_sdk_v4::message::v1::TransactionConfig;
 
 use super::*;
 use crate::pqc::{MemoryPqcSigner, PqcScheme, PqcSignature, PQC_SEED_LEN};
-use crate::sdk_adapter::{Hash, Keypair, Signer};
+use crate::sdk_adapter::{AccountMeta, Hash, Instruction, Keypair, Signer};
 use crate::test_util::create_test_transaction;
 
 const SCHEMES: [PqcScheme; 2] = [PqcScheme::MlDsa44, PqcScheme::Falcon512];

@@ -44,10 +44,11 @@ mod tests {
     #[async_trait::async_trait]
     impl VectorNonceSource for RpcNonceSource {
         async fn vector_state(&self, vector: &Pubkey) -> Result<VectorState, SignerError> {
-            let (data, slot) = get_account_info(&self.rpc_url, &vector.to_string())
+            let (account, slot) = get_account_info(&self.rpc_url, &vector.to_string())
                 .await
                 .map_err(|error| SignerError::remote_api(error.to_string()))?;
-            let data = data.ok_or_else(|| SignerError::remote_api("Vector account missing"))?;
+            let (_, data) =
+                account.ok_or_else(|| SignerError::remote_api("Vector account missing"))?;
             let account = VectorAccount::load_unchecked(&data)
                 .map_err(|_| SignerError::remote_api("Vector account header invalid"))?;
             Ok(VectorState {

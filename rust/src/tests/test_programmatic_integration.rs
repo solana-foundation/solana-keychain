@@ -9,6 +9,7 @@ mod tests {
     use std::sync::Arc;
 
     use dotenvy::dotenv;
+    use solana_sdk_ids::system_program;
     use solana_sdk_v5::rent::Rent;
     use spl_ed25519_programmatic_signer_interface::ID as PROGRAM_ID;
     use spl_programmatic_signer_core::instruction::{close_nonce, initialize_nonce};
@@ -25,14 +26,14 @@ mod tests {
         v1, AccountMeta, Instruction, Keypair, Pubkey, Signature, Signer, VersionedMessage,
         VersionedTransaction,
     };
+    use crate::test_util::create_transfer_instruction;
     use crate::tests::rpc_util::{
-        confirm_transaction, get_account_owner_and_data, get_rpc_blockhash, send_raw_transaction,
+        confirm_transaction, get_account_info, get_rpc_blockhash, send_raw_transaction,
     };
     use crate::traits::{ModifyingSigner, SolanaSigner, TransactionSigner};
     use crate::transaction_util::TransactionUtil;
 
     const DEFAULT_RPC_URL: &str = "https://api.devnet.solana.com";
-    const SYSTEM_PROGRAM: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
     const PDA_FUNDING: u64 = 2_000_000;
     const FIRST_TRANSFER: u64 = 1_000_000;
     const COMPUTE_UNIT_LIMIT: u32 = 400_000;
@@ -51,23 +52,14 @@ mod tests {
             &self,
             address: &Pubkey,
         ) -> Result<ProgrammaticNonceAccount, SignerError> {
-            let (owner, data) = get_account_owner_and_data(&self.rpc_url, &address.to_string())
+            let (owner, data) = get_account_info(&self.rpc_url, &address.to_string())
                 .await
                 .map_err(|error| SignerError::remote_api(error.to_string()))?
+                .0
                 .ok_or_else(|| SignerError::remote_api("nonce account missing"))?;
             let owner = Pubkey::from_str(&owner)
                 .map_err(|_| SignerError::remote_api("nonce account owner invalid"))?;
             Ok(ProgrammaticNonceAccount { owner, data })
-        }
-    }
-
-    fn system_transfer(from: Pubkey, to: Pubkey, lamports: u64) -> Instruction {
-        let mut data = vec![2, 0, 0, 0];
-        data.extend_from_slice(&lamports.to_le_bytes());
-        Instruction {
-            program_id: SYSTEM_PROGRAM,
-            accounts: vec![AccountMeta::new(from, true), AccountMeta::new(to, false)],
-            data,
         }
     }
 
@@ -77,7 +69,7 @@ mod tests {
         data.extend_from_slice(&space.to_le_bytes());
         data.extend_from_slice(PROGRAM_ID.as_ref());
         Instruction {
-            program_id: SYSTEM_PROGRAM,
+            program_id: system_program::ID,
             accounts: vec![
                 AccountMeta::new(payer, true),
                 AccountMeta::new(account, true),
@@ -126,9 +118,10 @@ mod tests {
         done: impl Fn(Option<[u8; 32]>) -> bool,
     ) -> Option<[u8; 32]> {
         for _ in 0..ACCOUNT_POLL_ATTEMPTS {
-            let nonce = get_account_owner_and_data(rpc_url, &nonce_account.to_string())
+            let nonce = get_account_info(rpc_url, &nonce_account.to_string())
                 .await
                 .unwrap()
+                .0
                 .and_then(|(_, data)| Nonce::view(&data).ok().map(|n| n.nonce.to_bytes()));
             if done(nonce) {
                 return nonce;
@@ -180,7 +173,7 @@ mod tests {
                 Nonce::LEN as u64,
             ),
             initialize_nonce(&PROGRAM_ID, &nonce_account, &pda),
-            system_transfer(payer, pda, PDA_FUNDING),
+            create_transfer_instruction(&payer, &pda, PDA_FUNDING),
         ];
         let tx = v1_transaction(&rpc_url, &payer, &setup).await;
         land(&rpc_url, &[&fee_payer, &nonce_signer], tx).await;
@@ -189,7 +182,7 @@ mod tests {
         let mut tx = v1_transaction(
             &rpc_url,
             &payer,
-            &[system_transfer(pda, payer, FIRST_TRANSFER)],
+            &[create_transfer_instruction(&pda, &payer, FIRST_TRANSFER)],
         )
         .await;
         signer.modify_and_sign_transaction(&mut tx).await.unwrap();
@@ -203,7 +196,7 @@ mod tests {
             &rpc_url,
             &payer,
             &[
-                system_transfer(pda, payer, PDA_FUNDING - FIRST_TRANSFER),
+                create_transfer_instruction(&pda, &payer, PDA_FUNDING - FIRST_TRANSFER),
                 close_nonce(&PROGRAM_ID, &pda, &nonce_account, &payer),
             ],
         )

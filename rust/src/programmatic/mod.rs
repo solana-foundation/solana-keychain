@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use solana_sdk_ids::{compute_budget, ed25519_program, secp256k1_program, secp256r1_program};
 use spl_ed25519_programmatic_signer_interface::instruction::{
     is_allowed_self_instruction, AuthoritySignature,
 };
@@ -13,20 +14,21 @@ use spl_programmatic_signer_core::state::Nonce;
 
 use crate::error::SignerError;
 use crate::sdk_adapter::{
-    v0, v1, AccountMeta, Instruction, Message, Pubkey, Signature, VersionedMessage,
-    VersionedTransaction,
+    v0, v1, Instruction, Message, Pubkey, Signature, VersionedMessage, VersionedTransaction,
 };
 use crate::signature_util::verify_or_reject;
 use crate::traits::{ModifyingSigner, SignTransactionResult, SolanaSigner};
-use crate::transaction_util::{serialize_wire_transaction, TransactionUtil};
+use crate::transaction_util::{
+    decompile, same_instructions, serialize_wire_transaction, TransactionUtil,
+};
 
 const PACKET_DATA_SIZE: usize = 1232;
 
 const CPI_FORBIDDEN_PROGRAMS: [Pubkey; 4] = [
-    Pubkey::from_str_const("ComputeBudget111111111111111111111111111111"),
-    Pubkey::from_str_const("Ed25519SigVerify111111111111111111111111111"),
-    Pubkey::from_str_const("KeccakSecp256k11111111111111111111111111111"),
-    Pubkey::from_str_const("Secp256r1SigVerify1111111111111111111111111"),
+    compute_budget::ID,
+    ed25519_program::ID,
+    secp256k1_program::ID,
+    secp256r1_program::ID,
 ];
 
 /// The raw state of a programmatic-signer nonce account.
@@ -82,50 +84,7 @@ fn rejected(reason: &str) -> SignerError {
     SignerError::SigningFailed(format!("Programmatic signing rejected: {reason}"))
 }
 
-/// The instructions of a message with the flags its header gives them.
-fn decompile(message: &VersionedMessage) -> Vec<Instruction> {
-    let keys = message.static_account_keys();
-    let header = message.header();
-    let signers = usize::from(header.num_required_signatures);
-    let writable_signers = signers - usize::from(header.num_readonly_signed_accounts);
-    let writable_end = keys.len() - usize::from(header.num_readonly_unsigned_accounts);
-    message
-        .instructions()
-        .iter()
-        .map(|ix| Instruction {
-            program_id: keys[usize::from(ix.program_id_index)],
-            accounts: ix
-                .accounts
-                .iter()
-                .map(|&index| {
-                    let index = usize::from(index);
-                    AccountMeta {
-                        pubkey: keys[index],
-                        is_signer: index < signers,
-                        is_writable: index < writable_signers
-                            || (index >= signers && index < writable_end),
-                    }
-                })
-                .collect(),
-            data: ix.data.clone(),
-        })
-        .collect()
-}
-
-fn same_instructions(placed: &[Instruction], built: &[Instruction]) -> bool {
-    placed.len() == built.len()
-        && placed.iter().zip(built).all(|(placed, built)| {
-            placed.program_id == built.program_id
-                && placed.data == built.data
-                && placed
-                    .accounts
-                    .iter()
-                    .map(|meta| meta.pubkey)
-                    .eq(built.accounts.iter().map(|meta| meta.pubkey))
-        })
-}
-
-fn validated_input(message: &VersionedMessage) -> Result<(), SignerError> {
+fn validate_input(message: &VersionedMessage) -> Result<(), SignerError> {
     if message
         .address_table_lookups()
         .is_some_and(|lookups| !lookups.is_empty())
@@ -139,8 +98,7 @@ fn validated_input(message: &VersionedMessage) -> Result<(), SignerError> {
         .map_err(|_| rejected("the message is invalid"))
 }
 
-/// Compiles `instructions` into a message of the same version as `original`,
-/// keeping its lifetime and, for V1, its transaction config.
+/// Keeps the original lifetime and, for V1, its transaction config.
 fn recompile(
     original: &VersionedMessage,
     fee_payer: &Pubkey,
@@ -215,7 +173,7 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
         &self,
         tx: &VersionedTransaction,
     ) -> Result<VersionedTransaction, SignerError> {
-        validated_input(&tx.message)?;
+        validate_input(&tx.message)?;
         let authority = self.authority.pubkey();
         let keys = tx.message.static_account_keys();
         let fee_payer = keys[0];
@@ -277,9 +235,11 @@ impl<S: SolanaSigner> ProgrammaticSigner<S> {
             .iter()
             .position(|key| *key == authority)
             .ok_or_else(|| rejected("the authority is not a signer of the execution message"))?;
-        let relay_signers = (0..signer_keys.len())
-            .filter(|&index| signer_keys[index] != authority && signer_keys[index] != self.pda)
-            .map(|index| index as u8)
+        let relay_signers = signer_keys
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| **key != authority && **key != self.pda)
+            .map(|(index, _)| index as u8)
             .collect::<Vec<_>>();
 
         let signature = self.authority.sign_message(&message_bytes).await?;

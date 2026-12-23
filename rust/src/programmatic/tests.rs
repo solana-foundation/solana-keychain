@@ -4,13 +4,14 @@ use spl_programmatic_signer_core::instruction::close_nonce;
 
 use super::*;
 use crate::memory::MemorySigner;
-use crate::sdk_adapter::{Hash, Keypair, MessageAddressTableLookup, Signer};
+use solana_sdk_ids::system_program;
+
+use crate::sdk_adapter::{Hash, Keypair, Signer};
 use crate::signature_util::verifies;
+use crate::test_util::{create_test_transaction_with_lookups, create_transfer_instruction};
 
 const SOURCE_FAILURE: &str = "nonce source unavailable";
 const NONCE: [u8; 32] = [9u8; 32];
-const SYSTEM_PROGRAM: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
-const COMPUTE_BUDGET: Pubkey = CPI_FORBIDDEN_PROGRAMS[0];
 const MEMO_PROGRAM: Pubkey = Pubkey::from_str_const("MemoSq4gqABAXKb96qnH8TuaS7Ex4b4X5GaX2NfwWuZ");
 
 #[derive(Clone, Copy)]
@@ -95,20 +96,14 @@ fn setup() -> (Keypair, ProgrammaticSigner<MemorySigner>) {
 }
 
 fn transfer(from: Pubkey, to: Pubkey) -> Instruction {
-    let mut data = vec![2, 0, 0, 0];
-    data.extend_from_slice(&1_000u64.to_le_bytes());
-    Instruction {
-        program_id: SYSTEM_PROGRAM,
-        accounts: vec![AccountMeta::new(from, true), AccountMeta::new(to, false)],
-        data,
-    }
+    create_transfer_instruction(&from, &to, 1_000)
 }
 
 fn compute_unit_price() -> Instruction {
     let mut data = vec![3];
     data.extend_from_slice(&1u64.to_le_bytes());
     Instruction {
-        program_id: COMPUTE_BUDGET,
+        program_id: compute_budget::ID,
         accounts: vec![],
         data,
     }
@@ -376,7 +371,7 @@ async fn wraps_only_the_range_the_pda_signs() {
 
         let outer = decompile(&tx.message);
         assert_eq!(outer.len(), 4);
-        assert_eq!(outer[0].program_id, COMPUTE_BUDGET);
+        assert_eq!(outer[0].program_id, compute_budget::ID);
         assert_eq!(outer[1].data, b"before");
         assert_eq!(outer[2].program_id, PROGRAM_ID);
         assert_eq!(outer[3].data, b"after");
@@ -434,17 +429,7 @@ async fn rejects_transactions_it_cannot_wrap() {
     let (keypair, signer) = setup();
     let pda = signer.pubkey();
     let fee_payer = Pubkey::new_unique();
-    let mut with_lookups = transfer_tx(Version::V0, &signer, &fee_payer);
-    let VersionedMessage::V0(message) = &mut with_lookups.message else {
-        unreachable!()
-    };
-    message
-        .address_table_lookups
-        .push(MessageAddressTableLookup {
-            account_key: Pubkey::new_unique(),
-            writable_indexes: vec![0],
-            readonly_indexes: vec![],
-        });
+    let with_lookups = create_test_transaction_with_lookups(&fee_payer);
     let cases = [
         (
             "address lookup tables",
@@ -545,7 +530,7 @@ async fn rejects_a_nonce_account_the_program_would_refuse() {
         (
             "wrong owner",
             ProgrammaticNonceAccount {
-                owner: SYSTEM_PROGRAM,
+                owner: system_program::ID,
                 data: nonce_data(&pda),
             },
             "not owned by the programmatic signer program",
@@ -604,5 +589,8 @@ async fn pubkey_is_the_pda_and_sign_message_is_unsupported() {
     let (keypair, signer) = setup();
 
     assert_eq!(signer.pubkey(), pda_of(&keypair.pubkey()));
-    assert!(signer.sign_message(b"hello").await.is_err());
+    assert!(matches!(
+        signer.sign_message(b"hello").await,
+        Err(SignerError::SigningFailed(_))
+    ));
 }
