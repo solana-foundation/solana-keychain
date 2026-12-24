@@ -60,16 +60,16 @@
         "@solana/transactions": ">=8.1.0"
     },
     "devDependencies": {
-        "@solana-program/system": "^0.13.0",
-        "@solana/addresses": "8.6.0",
+        "@solana-program/system": "^0.16.0",
+        "@solana/addresses": "8.7.0",
         "@solana/codecs-core": "8.6.0",
-        "@solana/compat": "8.6.0",
-        "@solana/instructions": "8.6.0",
+        "@solana/compat": "8.7.0",
+        "@solana/instructions": "8.7.0",
         "@solana/keychain-memory": "workspace:*",
-        "@solana/kit": "8.6.0",
-        "@solana/signers": "8.6.0",
-        "@solana/transaction-messages": "8.6.0",
-        "@solana/transactions": "8.6.0",
+        "@solana/kit": "8.7.0",
+        "@solana/signers": "8.7.0",
+        "@solana/transaction-messages": "8.7.0",
+        "@solana/transactions": "8.7.0",
         "dotenv": "^17.4.2"
     },
     "publishConfig": {
