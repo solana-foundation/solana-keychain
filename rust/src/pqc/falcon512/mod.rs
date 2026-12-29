@@ -146,11 +146,8 @@ impl PqcSigner for Falcon512Signer {
 mod tests {
     use super::*;
     use crate::pqc::PqcScheme;
-    use vector_core::{
-        signed, verify_signature, VerifyError, FALCON512, SIGNED_LEN, SIGNED_PREFIX,
-    };
+    use crate::test_util::pqc::{signed, verify_signature, SignatureInvalid, DIGEST_LEN};
 
-    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
     const DIGEST: [u8; DIGEST_LEN] = [7u8; DIGEST_LEN];
     const SEED: [u8; PQC_SEED_LEN] = [42u8; PQC_SEED_LEN];
 
@@ -162,9 +159,9 @@ mod tests {
         public_key: &PqcPublicKey,
         digest: &[u8; DIGEST_LEN],
         signature: &PqcSignature,
-    ) -> Result<(), VerifyError> {
+    ) -> Result<(), SignatureInvalid> {
         verify_signature(
-            &FALCON512,
+            PqcScheme::Falcon512,
             public_key.as_bytes(),
             digest,
             signature.as_bytes(),
@@ -172,17 +169,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signatures_verify_with_vector_core() {
+    async fn signatures_verify_as_vector_checks() {
         let signer = Falcon512Signer::from_seed(&SEED);
         let public_key = signer.pqc_public_key();
         assert_eq!(public_key.scheme(), PqcScheme::Falcon512);
-        assert_eq!(public_key.as_bytes().len(), FALCON512.identity_len);
+        assert_eq!(
+            public_key.as_bytes().len(),
+            crate::pqc::FALCON512_PUBLIC_KEY_LEN
+        );
 
         for i in 0..100u8 {
             let digest = [i; DIGEST_LEN];
             let signature = sign_digest(&signer, &digest).await;
             assert_eq!(signature.scheme(), PqcScheme::Falcon512);
-            assert_eq!(signature.as_bytes().len(), FALCON512.signature_len);
+            assert_eq!(
+                signature.as_bytes().len(),
+                crate::pqc::FALCON512_SIGNATURE_LEN
+            );
             assert_eq!(signature.as_bytes()[0], 0x39);
             assert_eq!(verify(&public_key, &digest, &signature), Ok(()), "{i}");
         }
@@ -194,7 +197,7 @@ mod tests {
         let signature = signer.sign_pqc(&DIGEST).await.unwrap();
         assert_eq!(
             verify(&signer.pqc_public_key(), &DIGEST, &signature),
-            Err(VerifyError::SignatureInvalid)
+            Err(SignatureInvalid)
         );
     }
 
@@ -206,11 +209,11 @@ mod tests {
 
         assert_eq!(
             verify(&signer.pqc_public_key(), &[8u8; DIGEST_LEN], &signature),
-            Err(VerifyError::SignatureInvalid)
+            Err(SignatureInvalid)
         );
         assert_eq!(
             verify(&other.pqc_public_key(), &DIGEST, &signature),
-            Err(VerifyError::SignatureInvalid)
+            Err(SignatureInvalid)
         );
     }
 

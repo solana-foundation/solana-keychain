@@ -90,3 +90,14 @@ export function catchSignerError(fn: () => unknown): SignerError {
     }
     throw new Error('expected a SignerError');
 }
+
+export async function catchSignerErrorAsync(promise: Promise<unknown>): Promise<SignerError> {
+    const error = await promise.then(
+        () => {
+            throw new Error('expected a SignerError');
+        },
+        (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(SignerError);
+    return error as SignerError;
+}

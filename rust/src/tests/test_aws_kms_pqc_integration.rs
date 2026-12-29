@@ -14,19 +14,17 @@ pub const AWS_KMS_PQC_REGION: &str = "AWS_KMS_PQC_REGION";
 mod tests {
     use std::env;
 
+    use crate::test_util::pqc::{signed, verify_signature, DIGEST_LEN};
     use dotenvy::dotenv;
     use fips204::ml_dsa_44::PublicKey;
     use fips204::traits::{SerDes, Verifier};
-    use vector_core::{signed, verify_signature, MLDSA44, SIGNED_LEN, SIGNED_PREFIX};
 
     use super::*;
     use crate::pqc::{
-        AwsKmsPqcSigner, AwsKmsPqcSignerConfig, PqcPublicKey, PqcSignature, MLDSA44_PUBLIC_KEY_LEN,
-        MLDSA44_SIGNATURE_LEN,
+        AwsKmsPqcSigner, AwsKmsPqcSignerConfig, PqcPublicKey, PqcScheme, PqcSignature,
+        MLDSA44_PUBLIC_KEY_LEN, MLDSA44_SIGNATURE_LEN,
     };
     use crate::traits::PqcSigner;
-
-    const DIGEST_LEN: usize = SIGNED_LEN - SIGNED_PREFIX.len();
 
     async fn get_signer(
         public_key: Option<[u8; MLDSA44_PUBLIC_KEY_LEN]>,
@@ -84,8 +82,8 @@ mod tests {
             panic!("expected ML-DSA-44 signature");
         };
         assert_eq!(sig_bytes.len(), MLDSA44_SIGNATURE_LEN);
-        verify_signature(&MLDSA44, &pk_bytes, &digest, &sig_bytes)
-            .expect("vector_core should accept live AWS KMS ML-DSA-44 signature");
+        verify_signature(PqcScheme::MlDsa44, &pk_bytes, &digest, &sig_bytes)
+            .expect("the Vector check should accept live AWS KMS ML-DSA-44 signature");
 
         let pinned = get_signer(Some(pk_bytes))
             .await
@@ -95,8 +93,13 @@ mod tests {
             .sign_pqc(&signed(&digest2))
             .await
             .expect("Failed to sign with pinned AWS KMS PQC signer");
-        verify_signature(&MLDSA44, &pk_bytes, &digest2, signature2.as_bytes())
-            .expect("vector_core should accept pinned AWS KMS ML-DSA-44 signature");
+        verify_signature(
+            PqcScheme::MlDsa44,
+            &pk_bytes,
+            &digest2,
+            signature2.as_bytes(),
+        )
+        .expect("the Vector check should accept pinned AWS KMS ML-DSA-44 signature");
 
         let long_message = vec![0x5Au8; 8192];
         let PqcSignature::MlDsa44(long_sig) = pinned

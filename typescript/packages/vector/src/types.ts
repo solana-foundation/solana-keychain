@@ -6,7 +6,7 @@ import type { PqcScheme, PqcSigner } from '@solana/keychain-pqc';
 export const DEFAULT_VALID_FOR_SLOTS = 150n;
 
 /**
- * How long a signed `Advance` stays valid: through the nonce source's slot plus
+ * How long a signed Vector transaction stays valid: through the nonce source's slot plus
  * `validForSlots`, or without limit.
  *
  * `'never'` leaves a signed transaction that fails or is dropped valid until the account's
@@ -45,7 +45,7 @@ export interface VectorSignerConfig<TScheme extends PqcScheme = PqcScheme> {
  * Signs for a Vector account: a program-owned PDA controlled by a post-quantum key.
  *
  * `address` is the Vector account. `modifyAndSignTransactions()` wraps every instruction of a
- * V1 transaction into one Vector `Passthrough`, puts a signed `Advance` before it, and returns
+ * V1 transaction into one Vector `Passthrough`, puts a signed `Verify` and an `Advance` before it, and returns
  * the result with no signatures. Run it before the fee payer signs and continue from the
  * returned transaction, never the submitted one.
  *
