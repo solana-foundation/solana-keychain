@@ -41,7 +41,7 @@ function schemeVector(raw: HexSchemeVector): SchemeVector {
     };
 }
 
-export function loadVectors(file: 'rust.json' | 'typescript.json'): Vectors {
+export function loadVectors(file: 'go.json' | 'rust.json' | 'typescript.json'): Vectors {
     const url = new URL(`./vectors/${file}`, import.meta.url);
     const raw = JSON.parse(readFileSync(url, 'utf8')) as HexVectors;
     return {
